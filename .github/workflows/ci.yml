@@ -1,0 +1,30 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.7.2-stable
+      GUT_VERSION: v9.6.1
+      GDUNIT_VERSION: v6.2.3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Godot
+        run: |
+          name="Godot_v${GODOT_VERSION}_linux.x86_64"
+          curl -fsSLO "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${name}.zip"
+          unzip -q "${name}.zip"
+          echo "GODOT=$PWD/${name}" >> "$GITHUB_ENV"
+      - name: GUT and gdUnit4 for the example project
+        run: |
+          curl -fsSL -o gut.zip "https://github.com/bitwes/Gut/archive/refs/tags/${GUT_VERSION}.zip"
+          curl -fsSL -o gdunit.zip "https://github.com/godot-gdunit-labs/gdUnit4/archive/refs/tags/${GDUNIT_VERSION}.zip"
+          unzip -q gut.zip -d /tmp/gut && unzip -q gdunit.zip -d /tmp/gdunit
+          cp -r /tmp/gut/*/addons/gut example/addons/
+          cp -r /tmp/gdunit/*/addons/gdUnit4 example/addons/
+      - run: pytest -v

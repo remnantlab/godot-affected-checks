@@ -1,0 +1,12 @@
+; Example project for godot-affected-checks.
+config_version=5
+
+[application]
+
+config/name="godot-checks example"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7")
+
+[autoload]
+
+Score="*res://scripts/score.gd"

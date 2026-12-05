@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "godot-affected-checks"
+version = "0.1.0"
+description = "Run only the Godot tests a change can reach: GDScript dependency graph, headless runner for plain checks, GUT and gdUnit4."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+  "tree-sitter>=0.23",
+  "tree-sitter-gdscript>=6.0",
+]
+keywords = ["godot", "gdscript", "testing", "ci", "gut", "gdunit4", "test-impact-analysis"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Testing",
+  "Topic :: Games/Entertainment",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+godot-checks = "godot_checks.cli:main"
+godot-checks-graphify = "godot_checks.graphify.install:main"
+
+[tool.setuptools]
+packages = ["godot_checks", "godot_checks.graphify"]
+
+[tool.setuptools.package-data]
+"godot_checks" = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,199 @@
+"""Tests that need no Godot."""
+import filecmp
+from pathlib import Path
+
+import pytest
+
+from godot_checks import config, project, runner, select
+from godot_checks.gdscript import parse
+from godot_checks.graphify import extractor, install
+
+ROOT = Path(__file__).parent.parent
+EXAMPLE = ROOT / "example"
+
+
+# --- parser -----------------------------------------------------------------
+
+def test_parse_declarations_and_references():
+    s = parse('class_name Foo\nextends "res://base.gd"\nsignal died\nconst MAX := 3\n'
+              'enum State { A }\nconst B = preload("res://b.tscn")\n'
+              'func go(t: Enemy) -> void:\n\tt.hit(MAX)\n\tvar e := Enemy.new()\n\te.hit(1)\n\tCombat.start()\n')
+    assert s.class_name == "Foo" and s.extends == "res://base.gd"
+    kinds = {(x.kind, x.name) for x in s.symbols}
+    assert {("signal", "died"), ("const", "MAX"), ("enum", "State"), ("func", "go")} <= kinds
+    assert "res://b.tscn" in s.paths
+    calls = {(c.receiver, c.name, c.receiver_type) for c in s.calls}
+    assert ("t", "hit", "Enemy") in calls          # typed parameter
+    assert ("e", "hit", "Enemy") in calls          # := Enemy.new()
+    assert ("Combat", "start", None) in calls
+    assert not s.errors
+
+
+def test_inner_class_members_are_scoped():
+    s = parse("class Inner extends RefCounted:\n\tfunc f():\n\t\tpass\n")
+    assert any(x.kind == "func" and x.name == "f" and x.scope == "Inner" for x in s.symbols)
+
+
+def test_syntax_error_is_reported():
+    assert parse("func (:\n").errors
+
+
+# --- project graph ----------------------------------------------------------
+
+def test_example_graph():
+    p = project.load(EXAMPLE)
+    assert p.autoloads == {"Score": "res://scripts/score.gd"}
+    assert p.classes["Enemy"] == "res://scripts/enemy.gd"
+    assert "res://scripts/score.gd" in p.uses["res://scripts/enemy.gd"]          # by autoload name
+    assert "res://scripts/enemy.gd" in p.uses["res://scripts/player.gd"]         # by class_name
+    assert "res://data/items.json" in p.uses["res://scripts/items.gd"]           # by literal path
+    assert "res://scripts/player.gd" in p.uses["res://scenes/main.tscn"]         # ext_resource
+    assert p.scene_scripts["res://scenes/main.tscn"] == "res://scripts/player.gd"
+
+
+def test_affected_walks_backwards_through_everything():
+    p = project.load(EXAMPLE)
+    hit, why = p.affected(["res://data/items.json"])
+    assert not why
+    assert {"res://scripts/items.gd", "res://scripts/player.gd", "res://scenes/main.tscn",
+            "res://checks/check_player.gd"} <= hit
+    assert "res://checks/check_weather.gd" not in hit
+
+
+def test_affected_gives_up_safely():
+    p = project.load(EXAMPLE)
+    assert p.affected(["res://project.godot"])[1]
+    assert p.affected(["res://data/unnamed.json"])[1]     # read some way the graph cannot see
+
+
+def write(root: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        f = root / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+    return root
+
+
+def test_uid_autoload_scene_autoload_and_connections(tmp_path):
+    root = write(tmp_path, {
+        "project.godot": '[autoload]\nBus="*uid://abc123"\nHud="*res://ui/hud.tscn"\n',
+        "bus.gd": "extends Node\nfunc ping():\n\tpass\n",
+        "bus.gd.uid": "uid://abc123\n",
+        "ui/hud.gd": "extends Control\nfunc _on_ok():\n\tBus.ping()\n",
+        "ui/hud.tscn": '[gd_scene format=3]\n[ext_resource type="Script" path="hud.gd" id="1"]\n'
+                       '[node name="Hud" type="Control"]\nscript = ExtResource("1")\n'
+                       '[node name="Ok" type="Button" parent="."]\n'
+                       '[connection signal="pressed" from="Ok" to="." method="_on_ok"]\n',
+    })
+    p = project.load(root)
+    assert p.autoloads["Bus"] == "res://bus.gd"
+    assert p.autoloads["Hud"] == "res://ui/hud.gd"            # the scene's root script
+    assert "res://ui/hud.gd" in p.uses["res://ui/hud.tscn"]   # relative ext_resource path
+    assert p.connections["res://ui/hud.tscn"][0].method == "_on_ok"
+    assert "res://bus.gd" in p.uses["res://ui/hud.gd"]
+
+
+def test_parse_error_falls_back_to_every_name(tmp_path):
+    root = write(tmp_path, {
+        "project.godot": "",
+        "a.gd": "class_name Thing\nextends Node\n",
+        "b.gd": "extends Node\nfunc f():\n\tvar x = Thing.new( if\n",
+    })
+    p = project.load(root)
+    assert p.scripts["res://b.gd"].errors
+    assert "res://a.gd" in p.uses["res://b.gd"]
+
+
+# --- selection --------------------------------------------------------------
+
+def test_discover_and_by_name():
+    cfg = config.load(EXAMPLE)
+    p = project.load(EXAMPLE, cfg.ignore)
+    suite = select.discover(cfg, p)
+    assert "res://checks/check_enemy.gd" in suite.plain
+    assert select.by_name(suite, ["enemy"]).all() == ["res://checks/check_enemy.gd"]
+    with pytest.raises(SystemExit):
+        select.by_name(suite, ["nope"])
+
+
+def test_why_chain():
+    p = project.load(EXAMPLE)
+    chain = select.why(p, "res://checks/check_player.gd", "res://data/items.json")
+    assert chain[0] == "res://checks/check_player.gd" and chain[-1] == "res://data/items.json"
+    assert select.why(p, "res://checks/check_weather.gd", "res://data/items.json") is None
+
+
+def test_unknown_setting_is_an_error(tmp_path):
+    write(tmp_path, {"project.godot": "", "godot-checks.toml": "jobz = 3\n"})
+    with pytest.raises(SystemExit):
+        config.load(tmp_path)
+
+
+def test_pyproject_settings(tmp_path):
+    write(tmp_path, {"project.godot": "", "pyproject.toml": '[tool.godot-checks]\ntimeout = 9\n'})
+    assert config.load(tmp_path).timeout == 9
+
+
+# --- judging output -----------------------------------------------------------
+
+def judge(out, code=0, strict=False, tally=True):
+    res = runner.Result("x", "plain")
+    runner._judge(res, out, code, config.Config(root=Path("."), strict=strict), tally)
+    return res
+
+
+def test_zero_failures_with_a_script_error_is_a_failure():
+    assert not judge("  ok   a\nSCRIPT ERROR: Invalid call\nfailures: 0\n").ok
+
+
+def test_missing_tally_is_a_failure():
+    assert "never printed its failures line" in judge("  ok   a\n").why
+
+
+def test_timeout_and_exit_code():
+    assert not judge("failures: 0\n", code=None).ok
+    assert not judge("failures: 0\n", code=1).ok
+    assert judge("failures: 0\n").ok
+
+
+def test_strict_adds_engine_errors_and_leaks():
+    out = "failures: 0\nWARNING: ObjectDB instances leaked at exit\n"
+    assert judge(out).ok and not judge(out, strict=True).ok
+
+
+def test_junit_written(tmp_path):
+    ok = runner.Result("a", "plain", cases=[runner.Case("one")])
+    bad = runner.Result("b", "plain", why=["1 script error(s)"], output="SCRIPT ERROR: boom")
+    runner.write_junit([ok, bad], tmp_path / "r.xml")
+    text = (tmp_path / "r.xml").read_text(encoding="utf-8")
+    assert 'name="one"' in text and "<error" in text and "boom" in text
+
+
+# --- graphify -----------------------------------------------------------------
+
+def test_graphify_extractor_resolves_calls():
+    g = extractor.extract_gdscript(EXAMPLE / "scripts/player.gd")
+    labels = {n["id"]: n["label"] for n in g["nodes"]}
+    calls = [(labels.get(e["source"]), e["target"]) for e in g["edges"] if e["relation"] == "calls"]
+    assert any(src == "attack()" and tgt.endswith("enemy_hit") for src, tgt in calls)
+    assert any(e["relation"] == "imports" for e in g["edges"])
+
+
+def test_graphify_patch_text():
+    extract = ('from graphify.extractors.go import _X, extract_go  # noqa\n'
+               'LANG = {\n    ".go": "go",\n}\nDISPATCH = {\n    ".go": extract_go,\n}\n')
+    out = install.patch_extract(extract)
+    assert '".gd": "gdscript"' in out and '".gd": extract_gdscript' in out
+    assert install.patch_extract(out) == out                       # idempotent
+    assert install.patch_detect("X = {'.py', '.go'}") == "X = {'.py', '.go', '.gd'}"
+    assert install.patch_extract("nothing here") is None
+
+
+# --- packaging ----------------------------------------------------------------
+
+def test_example_addon_is_the_shipped_addon():
+    def files(d):   # Godot writes .uid files next to scripts it imports; those may differ
+        return sorted(p.name for p in d.iterdir() if p.suffix != ".uid")
+    a, b = ROOT / "addons/godot_checks", EXAMPLE / "addons/godot_checks"
+    assert files(a) == files(b)
+    assert all(filecmp.cmp(a / n, b / n, shallow=False) for n in files(a))

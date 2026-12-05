@@ -1,0 +1,105 @@
+"""Which files changed, which checks exist, and which of those a change reaches."""
+from __future__ import annotations
+
+import subprocess
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import Config
+from .project import Project
+
+
+def _git(root: Path, *args: str) -> list[str]:
+    p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8")
+    if p.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)}: {p.stderr.strip()}")
+    return [l for l in p.stdout.splitlines() if l.strip()]
+
+
+def changed_files(root: Path, base: str | None) -> list[Path]:
+    """Committed since *base* (if given), staged, unstaged and untracked."""
+    top = Path(_git(root, "rev-parse", "--show-toplevel")[0])
+    names: set[str] = set()
+    if base:
+        names |= set(_git(root, "diff", "--name-only", f"{base}...HEAD"))
+    names |= set(_git(root, "diff", "--name-only", "HEAD"))
+    names |= set(_git(root, "ls-files", "--others", "--exclude-standard"))
+    out = []
+    for n in sorted(names):
+        p = (top / n).resolve()
+        try:
+            p.relative_to(root.resolve())
+        except ValueError:
+            continue            # outside the Godot project
+        out.append(p)
+    return out
+
+
+@dataclass
+class Suite:
+    plain: list[str] = field(default_factory=list)
+    gut: list[str] = field(default_factory=list)
+    gdunit: list[str] = field(default_factory=list)
+
+    def all(self) -> list[str]:
+        return self.plain + self.gut + self.gdunit
+
+    def keep(self, wanted: set[str]) -> "Suite":
+        return Suite([p for p in self.plain if p in wanted], [p for p in self.gut if p in wanted],
+                     [p for p in self.gdunit if p in wanted])
+
+
+def discover(cfg: Config, proj: Project) -> Suite:
+    def match(patterns: list[str]) -> list[str]:
+        hits: set[str] = set()
+        for pat in patterns:
+            hits |= {proj.res(p) for p in cfg.root.glob(pat) if p.is_file()}
+        return sorted(hits)
+
+    suite = Suite(plain=match(cfg.plain))
+    if (cfg.root / "addons/gut").is_dir():
+        suite.gut = [p for p in match(cfg.gut) if p not in suite.plain]
+    if (cfg.root / "addons/gdUnit4").is_dir():
+        taken = set(suite.plain) | set(suite.gut)
+        suite.gdunit = [p for p in match(cfg.gdunit) if p not in taken]
+    return suite
+
+
+def by_name(suite: Suite, names: list[str]) -> Suite:
+    """`combat` picks check_combat.gd, test_combat.gd and combat_test.gd."""
+    def stem(res: str) -> str:
+        s = res.rsplit("/", 1)[-1][:-3]
+        for cut in ("check_", "test_"):
+            if s.startswith(cut):
+                s = s[len(cut):]
+        for cut in ("_test", "Test"):
+            if s.endswith(cut):
+                s = s[:-len(cut)]
+        return s
+
+    wanted = {p for p in suite.all() if stem(p) in names or p in names}
+    missing = [n for n in names if not any(stem(p) == n or p == n for p in wanted)]
+    if missing:
+        raise SystemExit(f"no checks named {', '.join(missing)}")
+    return suite.keep(wanted)
+
+
+def why(proj: Project, start: str, target: str) -> list[str] | None:
+    """The shortest chain of "uses" from *start* to *target*, or None."""
+    prev: dict[str, str | None] = {start: None}
+    queue = deque([start])
+    while queue:
+        cur = queue.popleft()
+        if cur == target:
+            chain = []
+            node: str | None = cur
+            while node is not None:
+                chain.append(node)
+                node = prev[node]
+            return chain[::-1]
+        for nxt in sorted(proj.uses.get(cur, ())):
+            if nxt not in prev:
+                prev[nxt] = cur
+                queue.append(nxt)
+    return None

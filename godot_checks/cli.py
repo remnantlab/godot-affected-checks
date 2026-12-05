@@ -1,0 +1,173 @@
+"""godot-checks: run a Godot project's checks, or only the ones a change reaches."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import config as config_mod
+from . import godot as godot_mod
+from . import project as project_mod
+from . import runner, select
+
+
+def _setup(args) -> tuple[config_mod.Config, project_mod.Project]:
+    root = config_mod.find_root(Path(args.project))
+    cfg = config_mod.load(root)
+    if getattr(args, "strict", False):
+        cfg.strict = True
+    if getattr(args, "jobs", None):
+        cfg.jobs = args.jobs
+    return cfg, project_mod.load(root, cfg.ignore)
+
+
+def _changed(args, cfg, proj) -> list[str]:
+    if args.files:
+        return [proj.res(Path(f).resolve()) for f in args.files]
+    return [proj.res(p) for p in select.changed_files(cfg.root, args.base)]
+
+
+def _affected(args, cfg, proj, suite: select.Suite) -> tuple[select.Suite, list[str], list[str]]:
+    changed = _changed(args, cfg, proj)
+    reached, reasons = proj.affected(changed)
+    if reasons:
+        return suite, changed, reasons
+    return suite.keep(reached), changed, []
+
+
+def cmd_run(args) -> int:
+    cfg, proj = _setup(args)
+    suite = select.discover(cfg, proj)
+    if args.names:
+        suite = select.by_name(suite, args.names)
+    if args.affected:
+        suite, changed, reasons = _affected(args, cfg, proj, suite)
+        print(f"{len(changed)} changed file(s)")
+        for r in reasons:
+            print(f"  running everything: {r}")
+    if not suite.all():
+        print("nothing to run")
+        return 0
+    if args.dry_run:
+        for p in suite.all():
+            print(p)
+        return 0
+    godot = godot_mod.find(cfg.godot)
+
+    def show(r: runner.Result) -> None:
+        passed = sum(1 for c in r.cases if not c.failure)
+        print(f"{'ok  ' if r.ok else 'FAIL'} {r.name:<40} {passed:4d} ok  {r.took:6.1f}s  {'; '.join(r.why)}",
+              flush=True)
+        if not r.ok:
+            shown = [l for l in r.output.splitlines()
+                     if runner.ERRORS.search(l) or runner.FAIL_LINE.search(l)
+                     or (cfg.strict and runner.STRICT.search(l))]
+            shown += [f"{c.name}: {c.failure}" for c in r.cases if c.failure and c.failure != "FAIL"]
+            for line in (shown or r.output.splitlines()[-8:])[:30]:
+                print(f"       {line.strip()[:160]}")
+
+    results = runner.run_all(godot, cfg, suite.plain, suite.gut, suite.gdunit, on_result=show)
+    if args.junit:
+        runner.write_junit(results, Path(args.junit))
+    bad = sum(1 for r in results if not r.ok)
+    print(f"\n{len(results) - bad} of {len(results)} runs passed")
+    return 1 if bad else 0
+
+
+def cmd_affected(args) -> int:
+    cfg, proj = _setup(args)
+    suite = select.discover(cfg, proj)
+    picked, changed, reasons = _affected(args, cfg, proj, suite)
+    for c in changed:
+        print(f"changed  {c}")
+    for r in reasons:
+        print(f"ALL      {r}")
+    for p in picked.all():
+        print(f"run      {p}")
+    print(f"{len(picked.all())} of {len(suite.all())} checks")
+    return 0
+
+
+def cmd_why(args) -> int:
+    cfg, proj = _setup(args)
+    check = proj.res(Path(args.check).resolve()) if not args.check.startswith("res://") else args.check
+    target = proj.res(Path(args.changed).resolve()) if not args.changed.startswith("res://") else args.changed
+    chain = select.why(proj, check, target)
+    if chain is None:
+        print(f"{check} does not reach {target}")
+        return 1
+    print("\n  uses ".join(chain))
+    return 0
+
+
+def cmd_graph(args) -> int:
+    cfg, proj = _setup(args)
+    if args.json:
+        json.dump({k: sorted(v) for k, v in sorted(proj.uses.items())}, sys.stdout, indent=1)
+        print()
+    else:
+        for k, v in sorted(proj.uses.items()):
+            print(k)
+            for t in sorted(v):
+                print(f"    {t}")
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    cfg, proj = _setup(args)
+    suite = select.discover(cfg, proj)
+    try:
+        g = godot_mod.find(cfg.godot)
+        print(f"godot     {g}  ({godot_mod.version(g)})")
+    except SystemExit as e:
+        print(f"godot     {e}")
+    print(f"project   {cfg.root}")
+    print(f"scripts   {len(proj.scripts)}  (parse errors in {sum(s.errors for s in proj.scripts.values())})")
+    print(f"autoloads {', '.join(proj.autoloads) or '-'}")
+    print(f"checks    {len(suite.plain)} plain, {len(suite.gut)} GUT, {len(suite.gdunit)} gdUnit4")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(prog="godot-checks", description=__doc__)
+    ap.add_argument("-C", "--project", default=".", help="the Godot project (default: here)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def change_opts(p):
+        p.add_argument("--base", help="also count commits since this ref (e.g. origin/main)")
+        p.add_argument("--files", nargs="+", help="treat these files as the change instead of git")
+
+    r = sub.add_parser("run", help="run checks")
+    r.add_argument("names", nargs="*", help="only these (combat -> check_combat.gd, test_combat.gd)")
+    r.add_argument("--affected", action="store_true", help="only what the change reaches")
+    change_opts(r)
+    r.add_argument("-j", "--jobs", type=int)
+    r.add_argument("--strict", action="store_true", help="also fail on engine ERROR: lines and leaks")
+    r.add_argument("--junit", help="write a JUnit XML report here")
+    r.add_argument("--dry-run", action="store_true", help="list what would run")
+    r.set_defaults(func=cmd_run)
+
+    a = sub.add_parser("affected", help="list the checks a change reaches")
+    change_opts(a)
+    a.set_defaults(func=cmd_affected)
+
+    w = sub.add_parser("why", help="show how a check reaches a file")
+    w.add_argument("check")
+    w.add_argument("changed")
+    w.set_defaults(func=cmd_why)
+
+    g = sub.add_parser("graph", help="print the dependency graph")
+    g.add_argument("--json", action="store_true")
+    g.set_defaults(func=cmd_graph)
+
+    d = sub.add_parser("doctor", help="show what was found")
+    d.set_defaults(func=cmd_doctor)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
