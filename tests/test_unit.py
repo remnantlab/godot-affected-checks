@@ -197,3 +197,33 @@ def test_example_addon_is_the_shipped_addon():
     a, b = ROOT / "addons/godot_checks", EXAMPLE / "addons/godot_checks"
     assert files(a) == files(b)
     assert all(filecmp.cmp(a / n, b / n, shallow=False) for n in files(a))
+
+
+# --- review fixes ---------------------------------------------------------------
+
+def test_docs_and_ignored_files_do_not_force_a_full_run():
+    p = project.load(EXAMPLE)
+    assert not p.affected(["res://README.md"])[1]
+    assert not p.affected(["res://addons/gut/gut.gd"])[1]
+    assert p.affected(["res://data/new.json"])[1]
+
+
+def test_strict_leaves_framework_error_lines_to_the_framework():
+    out = "ERROR: expected by assert_push_error\n"
+    res = runner.Result("GUT", "gut")
+    runner._judge(res, out, 0, config.Config(root=Path("."), strict=True), False)
+    assert res.ok
+    assert not judge("failures: 0\n" + out, strict=True).ok
+
+
+def test_changed_files_in_a_subfolder_repo(tmp_path):
+    import subprocess
+    def git(*a):
+        subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+    game = write(tmp_path / "game", {"project.godot": "", "a.gd": "extends Node\n"})
+    git("init", "-q"); git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    write(game, {"new.gd": "extends Node\n"})                     # untracked
+    git("mv", "game/a.gd", "game/b.gd")                           # renamed
+    got = {p.name for p in select.changed_files(game, None)}
+    assert {"new.gd", "a.gd", "b.gd"} <= got

@@ -22,9 +22,19 @@ def _setup(args) -> tuple[config_mod.Config, project_mod.Project]:
     return cfg, project_mod.load(root, cfg.ignore)
 
 
+def _arg_path(arg: str, root: Path) -> Path:
+    """A path argument: as given if it exists from here, else inside the project."""
+    p = Path(arg)
+    return p.resolve() if p.exists() or p.is_absolute() else (root / p).resolve()
+
+
+def _res(arg: str, proj) -> str:
+    return arg if arg.startswith("res://") else proj.res(_arg_path(arg, proj.root))
+
+
 def _changed(args, cfg, proj) -> list[str]:
     if args.files:
-        return [proj.res(Path(f).resolve()) for f in args.files]
+        return [_res(f, proj) for f in args.files]
     return [proj.res(p) for p in select.changed_files(cfg.root, args.base)]
 
 
@@ -91,8 +101,7 @@ def cmd_affected(args) -> int:
 
 def cmd_why(args) -> int:
     cfg, proj = _setup(args)
-    check = proj.res(Path(args.check).resolve()) if not args.check.startswith("res://") else args.check
-    target = proj.res(Path(args.changed).resolve()) if not args.changed.startswith("res://") else args.changed
+    check, target = _res(args.check, proj), _res(args.changed, proj)
     chain = select.why(proj, check, target)
     if chain is None:
         print(f"{check} does not reach {target}")

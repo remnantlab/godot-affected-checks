@@ -25,6 +25,10 @@ _RES = re.compile(r'"(res://[^"]+)"')
 _UIDS = re.compile(r'"(uid://[a-z0-9]+)"')
 _IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 
+# Changes to these never reach a running game.
+NOT_GAME_FILES = {".md", ".txt", ".yml", ".yaml", ".toml", ".py", ".sh", ".ps1", ".bat", ".gitignore",
+                  ".gitattributes", ".editorconfig", ".import", ".uid", ".tmp", ".bak"}
+
 DEFAULT_IGNORE = [".godot/*", ".import/*", ".git/*", "addons/gut/*", "addons/gdUnit4/*"]
 
 
@@ -49,6 +53,7 @@ class Project:
     scene_scripts: dict[str, str] = field(default_factory=dict)  # scene -> its root script
     uids: dict[str, str] = field(default_factory=dict)         # uid:// -> res path
     main_scene: str | None = None
+    ignore: list[str] = field(default_factory=list)
 
     def res(self, path: Path | str) -> str:
         """An absolute or project-relative path as the project names it: res://..."""
@@ -71,6 +76,15 @@ class Project:
                 back.setdefault(tgt, set()).add(src)
         return back
 
+    def loadable(self, res: str) -> bool:
+        """Could the game read this file? Resources, data, and anything imported."""
+        rel = res[len("res://"):]
+        if self.ignore and _ignored(rel, self.ignore):
+            return False
+        if Path(rel).suffix.lower() in NOT_GAME_FILES or Path(rel).name.startswith("."):
+            return False
+        return True
+
     def affected(self, changed: list[str]) -> tuple[set[str], list[str]]:
         """What can see a change to *changed* (res paths), and why the answer is
         "everything" when it is. Returns (affected files, reasons to run all)."""
@@ -81,7 +95,7 @@ class Project:
                 reasons.append("project.godot changed")
             elif res.endswith(".gd") or res.endswith(".cs"):
                 continue
-            elif res not in known:
+            elif res not in known and self.loadable(res):
                 # A data file nothing names by a literal path is read some other
                 # way (a built path, a directory scan); the graph cannot say who.
                 reasons.append(f"{res} is not named by any file")
@@ -123,7 +137,7 @@ def load(root: Path | str, ignore: list[str] | None = None) -> Project:
     if not (root / "project.godot").is_file():
         raise FileNotFoundError(f"no project.godot in {root}")
     ignore = DEFAULT_IGNORE if ignore is None else ignore
-    proj = Project(root=root)
+    proj = Project(root=root, ignore=ignore)
 
     files: list[Path] = []
     for p in root.rglob("*"):

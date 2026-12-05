@@ -22,9 +22,10 @@ def changed_files(root: Path, base: str | None) -> list[Path]:
     top = Path(_git(root, "rev-parse", "--show-toplevel")[0])
     names: set[str] = set()
     if base:
-        names |= set(_git(root, "diff", "--name-only", f"{base}...HEAD"))
-    names |= set(_git(root, "diff", "--name-only", "HEAD"))
-    names |= set(_git(root, "ls-files", "--others", "--exclude-standard"))
+        names |= set(_git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD"))
+    # --no-renames: a move lists the old path too, so what still points there runs.
+    names |= set(_git(root, "diff", "--name-only", "--no-renames", "HEAD"))
+    names |= set(_git(root, "ls-files", "--others", "--exclude-standard", "--full-name"))
     out = []
     for n in sorted(names):
         p = (top / n).resolve()

@@ -26,16 +26,29 @@ except ImportError:  # standalone, for tests
 
 from godot_checks import project as project_mod
 
-_PROJECTS: dict[str, project_mod.Project] = {}
+_PROJECTS: dict[str, tuple[float, project_mod.Project]] = {}
+
+
+def _stamp(folder: Path) -> float:
+    """Newest mtime of the files the index is built from (scripts, scenes, project.godot)."""
+    newest = 0.0
+    for pat in ("*.gd", "*.tscn", "*.tres", "project.godot"):
+        for p in folder.rglob(pat):
+            if ".godot" not in p.parts:
+                newest = max(newest, p.stat().st_mtime)
+    return newest
 
 
 def _project_for(path: Path) -> project_mod.Project | None:
+    # Cached per root for a one-shot `graphify update`; rebuilt when a file is
+    # newer, so `graphify watch` sees new class_names and autoloads.
     for folder in path.resolve().parents:
         if (folder / "project.godot").is_file():
-            key = str(folder)
-            if key not in _PROJECTS:
-                _PROJECTS[key] = project_mod.load(folder)
-            return _PROJECTS[key]
+            key, stamp = str(folder), _stamp(folder)
+            cached = _PROJECTS.get(key)
+            if cached is None or cached[0] < stamp:
+                _PROJECTS[key] = (stamp, project_mod.load(folder))
+            return _PROJECTS[key][1]
     return None
 
 
@@ -52,13 +65,11 @@ def extract_gdscript(path: Path) -> dict:
     if proj is None:
         return {"nodes": [], "edges": []}
     res = proj.res(path)
-    script = proj.scripts.get(res)
-    if script is None:     # ignored, or not readable
-        from godot_checks.gdscript import parse
-        try:
-            script = parse(path.read_text(encoding="utf-8", errors="replace"))
-        except OSError:
-            return {"nodes": [], "edges": []}
+    from godot_checks.gdscript import parse
+    try:   # this file from disk, never the cached parse: it is the one that changed
+        script = parse(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return {"nodes": [], "edges": []}
 
     str_path = str(path)
     stem = _file_stem(path)

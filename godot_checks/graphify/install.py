@@ -65,13 +65,14 @@ def patch_detect(text: str) -> str | None:
 
 
 def apply(pkg: Path, check: bool) -> int:
+    # Work out every write first, so an unsupported graphify is left untouched.
+    writes: list[tuple[Path, str]] = []
     problems = []
     src = (HERE / "extractor.py").read_text(encoding="utf-8")
     target = pkg / "extractors" / "gdscript.py"
     if not target.is_file() or target.read_text(encoding="utf-8") != src:
         problems.append(f"{target} missing or stale")
-        if not check:
-            target.write_text(src, encoding="utf-8")
+        writes.append((target, src))
     for name, fn in (("extract.py", patch_extract), ("detect.py", patch_detect)):
         f = pkg / name
         text = f.read_text(encoding="utf-8")
@@ -81,8 +82,10 @@ def apply(pkg: Path, check: bool) -> int:
                              "this graphify version is not supported yet")
         if new != text:
             problems.append(f"{f} has no .gd entry")
-            if not check:
-                f.write_text(new, encoding="utf-8")
+            writes.append((f, new))
+    if not check:
+        for f, text in writes:
+            f.write_text(text, encoding="utf-8")
     for p in problems:
         print(("missing: " if check else "patched: ") + p)
     if check:

@@ -10,7 +10,8 @@
 #   "hooks": {"SessionStart": [{"hooks": [{"type": "command",
 #     "command": "bash hooks/claude-session-start.sh"}]}]}
 #
-# GODOT_VERSION picks the build (default 4.7.2-stable).
+# GODOT_VERSION picks the build (default 4.7.2-stable). GODOT_CHECKS_SOURCE picks
+# where the package comes from (default PyPI; a git+https:// URL works too).
 set -euo pipefail
 
 [ "$(uname -s)" = Linux ] || exit 0
@@ -33,7 +34,7 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 if ! command -v godot-checks >/dev/null 2>&1; then
   echo "session-start: installing godot-affected-checks" >&2
-  uv tool install --quiet godot-affected-checks >&2
+  uv tool install --quiet "${GODOT_CHECKS_SOURCE:-godot-affected-checks}" >&2
 fi
 
 if [ ! -x "$GODOT_BIN" ]; then

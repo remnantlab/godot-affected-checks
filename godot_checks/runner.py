@@ -21,8 +21,11 @@ from pathlib import Path
 from .config import Config
 
 ERRORS = re.compile(r"SCRIPT ERROR|Parse Error|Failed to load script|Compile Error")
-STRICT = re.compile(r"^ERROR:|ObjectDB instances leaked|resources still in use at exit|Leaked instance",
-                    re.M)
+LEAKS = r"ObjectDB instances leaked|resources still in use at exit|Leaked instance"
+STRICT = re.compile(r"^ERROR:|" + LEAKS, re.M)
+# GUT and gdUnit4 track errors themselves and let tests expect them (assert_push_error);
+# strict mode adds only leaks to their runs.
+STRICT_FRAMEWORK = re.compile(LEAKS, re.M)
 OK_LINE = re.compile(r"^\s+ok\s+(.*)$", re.M)
 FAIL_LINE = re.compile(r"^\s+FAIL\s+(.*)$", re.M)
 TALLY = re.compile(r"(?m)^\s*failures: (\d+)")
@@ -62,10 +65,11 @@ def _run(cmd: list[str], cwd: Path, timeout: int) -> tuple[str, int | None]:
         return out, None
 
 
-def script_errors(out: str, strict: bool) -> list[str]:
+def script_errors(out: str, strict: bool, framework: bool = False) -> list[str]:
     lines = [l.strip() for l in out.splitlines() if ERRORS.search(l)]
     if strict:
-        lines += [l.strip() for l in out.splitlines() if STRICT.search(l) and l.strip() not in lines]
+        extra = STRICT_FRAMEWORK if framework else STRICT
+        lines += [l.strip() for l in out.splitlines() if extra.search(l) and l.strip() not in lines]
     return lines
 
 
@@ -75,7 +79,7 @@ def _judge(res: Result, out: str, code: int | None, cfg: Config, need_tally: boo
         res.why.append(f"timed out after {cfg.timeout}s")
     elif code != 0:
         res.why.append(f"exit {code}")
-    errors = script_errors(out, cfg.strict)
+    errors = script_errors(out, cfg.strict, framework=res.kind != "plain")
     if errors:
         res.why.append(f"{len(errors)} script error(s): {errors[0][:100]}")
     if need_tally:
