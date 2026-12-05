@@ -188,7 +188,7 @@ the tool on Linux, macOS or Windows runners:
 ```yaml
 - uses: actions/checkout@v4
   with: { fetch-depth: 0 }
-- uses: gimminsig256/godot-affected-checks@v0
+- uses: remnantlab/godot-affected-checks@v0
   with:
     affected: ${{ github.event_name == 'pull_request' }}
 ```
@@ -198,7 +198,7 @@ Inputs: `project`, `godot-version`, `affected`, `args`, `junit`.
 ### pre-commit
 
 ```yaml
-- repo: https://github.com/gimminsig256/godot-affected-checks
+- repo: https://github.com/remnantlab/godot-affected-checks
   rev: v0.1.0
   hooks:
     - id: godot-affected-checks
