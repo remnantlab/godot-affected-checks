@@ -22,7 +22,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v6
       with:
         python-version: "3.12"
     - shell: bash
@@ -39,7 +39,8 @@ runs:
         esac
         mkdir -p "$RUNNER_TEMP/godot" && cd "$RUNNER_TEMP/godot"
         curl -fsSLO "$base/$zip" && curl -fsSLO "$base/SHA512-SUMS.txt"
-        grep " $zip\$" SHA512-SUMS.txt | shasum -a 512 -c -
+        sum=$(command -v sha512sum >/dev/null && echo sha512sum || echo "shasum -a 512")   # Windows bash has no shasum
+        grep " $zip\$" SHA512-SUMS.txt | $sum -c -
         unzip -q "$zip"
         echo "GODOT=$PWD/$bin" >> "$GITHUB_ENV"
     - shell: bash
