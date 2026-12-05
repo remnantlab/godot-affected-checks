@@ -1,5 +1,7 @@
 # godot-affected-checks
 
+**English** · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+
 Run only the Godot tests a change can reach.
 
 `godot-checks` reads your project into a dependency graph (GDScript, scenes,
@@ -16,8 +18,6 @@ ok   gdUnit4 (1 suites)                          1 ok     2.7s
 
 3 of 3 runs passed
 ```
-
-[한국어 README](README.ko.md)
 
 ## Why
 

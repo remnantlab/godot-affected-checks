@@ -1,13 +1,13 @@
 # godot-affected-checks
 
+[English](README.md) · **한국어** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+
 바꾼 코드가 닿는 Godot 테스트만 골라 돌린다.
 
 `godot-checks`는 프로젝트를 의존 그래프로 읽는다(GDScript, 장면, 리소스, 자동 로드,
 `class_name`). 바꾼 파일에 닿는 테스트를 골라 headless로 돌린다. 일반 검사 스크립트,
 [GUT](https://github.com/bitwes/Gut) 테스트, [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4)
 스위트를 함께 돌릴 수 있다.
-
-[English README](README.md)
 
 ## 왜 만들었나
 
