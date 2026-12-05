@@ -194,7 +194,7 @@ def test_graphify_patch_text():
 def test_example_addon_is_the_shipped_addon():
     def files(d):   # Godot writes .uid files next to scripts it imports; those may differ
         return sorted(p.name for p in d.iterdir() if p.suffix != ".uid")
-    a, b = ROOT / "addons/godot_checks", EXAMPLE / "addons/godot_checks"
+    a, b = ROOT / "godot_checks/addon", EXAMPLE / "addons/godot_checks"
     assert files(a) == files(b)
     assert all(filecmp.cmp(a / n, b / n, shallow=False) for n in files(a))
 

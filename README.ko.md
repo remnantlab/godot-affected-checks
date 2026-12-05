@@ -31,7 +31,8 @@ pip install godot-affected-checks        # 또는: uv tool install godot-affecte
 
 Python 3.11 이상이 필요하다. Godot 4는 `GODOT` 환경 변수, `PATH`의 `godot`, 설정 파일의
 `godot = "..."` 중 하나로 알려 준다. 무엇을 찾았는지는 `godot-checks doctor`로 확인한다.
-검사 기본 클래스를 쓰려면 `addons/godot_checks/`를 프로젝트에 복사한다.
+검사 기본 클래스를 쓰려면 프로젝트에서 `godot-checks init`을 실행한다. 애드온을
+`addons/godot_checks/`에 복사하고 첫 검사 파일을 만들어 준다.
 
 ## "영향받는다"의 뜻
 

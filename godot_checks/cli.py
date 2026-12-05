@@ -123,6 +123,31 @@ def cmd_graph(args) -> int:
     return 0
 
 
+def cmd_init(args) -> int:
+    """Copy the GodotCheck addon into the project (addons/godot_checks)."""
+    import shutil
+    root = config_mod.find_root(Path(args.project))
+    src = Path(__file__).parent / "addon"
+    dst = root / "addons" / "godot_checks"
+    files = sorted(p for p in src.iterdir() if p.suffix in (".gd", ".tscn"))
+    stale = [p.name for p in files if (dst / p.name).exists()
+             and (dst / p.name).read_bytes() != p.read_bytes()]
+    if stale and not args.force:
+        print(f"{dst} has local changes in {', '.join(stale)}; --force overwrites them")
+        return 1
+    dst.mkdir(parents=True, exist_ok=True)
+    for p in files:
+        shutil.copyfile(p, dst / p.name)
+    print(f"copied {len(files)} files to {dst}")
+    if not (root / "checks").exists():
+        (root / "checks").mkdir()
+        (root / "checks" / "check_example.gd").write_text(
+            'extends GodotCheck\n\n\nfunc run() -> void:\n\texpect(1 + 1 == 2, "arithmetic works")\n',
+            encoding="utf-8")
+        print("wrote checks/check_example.gd")
+    return 0
+
+
 def cmd_doctor(args) -> int:
     cfg, proj = _setup(args)
     suite = select.discover(cfg, proj)
@@ -135,6 +160,15 @@ def cmd_doctor(args) -> int:
     print(f"scripts   {len(proj.scripts)}  (parse errors in {sum(s.errors for s in proj.scripts.values())})")
     print(f"autoloads {', '.join(proj.autoloads) or '-'}")
     print(f"checks    {len(suite.plain)} plain, {len(suite.gut)} GUT, {len(suite.gdunit)} gdUnit4")
+    shipped = Path(__file__).parent / "addon"
+    local = cfg.root / "addons" / "godot_checks"
+    if not local.is_dir():
+        print("addon     not installed (godot-checks init)")
+    elif any((local / p.name).exists() and (local / p.name).read_bytes() != p.read_bytes()
+             for p in shipped.iterdir() if p.suffix in (".gd", ".tscn")):
+        print("addon     differs from this version (godot-checks init --force to update)")
+    else:
+        print("addon     up to date")
     return 0
 
 
@@ -142,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(prog="godot-checks", description=__doc__)
     ap.add_argument("-C", "--project", default=".", help="the Godot project (default: here)")
+    from . import __version__
+    ap.add_argument("--version", action="version", version=f"godot-checks {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def change_opts(p):
@@ -170,6 +206,10 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("graph", help="print the dependency graph")
     g.add_argument("--json", action="store_true")
     g.set_defaults(func=cmd_graph)
+
+    i = sub.add_parser("init", help="copy the GodotCheck addon into the project")
+    i.add_argument("--force", action="store_true", help="overwrite local changes to the addon")
+    i.set_defaults(func=cmd_init)
 
     d = sub.add_parser("doctor", help="show what was found")
     d.set_defaults(func=cmd_doctor)

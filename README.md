@@ -42,8 +42,8 @@ pip install godot-affected-checks        # or: uv tool install godot-affected-ch
 Python 3.11+. It needs a Godot 4 binary: set `GODOT`, put `godot` on `PATH`, or set
 `godot = "..."` in the config; `godot-checks doctor` shows what it found.
 
-To write checks with the built-in base class, copy `addons/godot_checks/` into
-your project.
+To write checks with the built-in base class, run `godot-checks init` in the
+project: it copies the addon to `addons/godot_checks/` and adds a first check.
 
 ## What "affected" means
 
@@ -85,6 +85,7 @@ godot-checks run --dry-run            # list, do not run
 godot-checks affected                 # what would run, and why everything if so
 godot-checks why checks/check_player.gd data/items.json
 godot-checks graph [--json]           # the whole dependency graph
+godot-checks init                     # copy the addon, write a first check
 godot-checks doctor                   # Godot, project, what was found
 ```
 
@@ -164,6 +165,28 @@ files the import rewrote.
 
 On pull requests, `godot-checks run --affected --base origin/${{ github.base_ref }}`
 runs the part a branch can reach (fetch with `fetch-depth: 0`).
+
+Or use this repository as an action, which installs Godot (checksum-verified) and
+the tool on Linux, macOS or Windows runners:
+
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- uses: gimminsig256/godot-affected-checks@v0
+  with:
+    affected: ${{ github.event_name == 'pull_request' }}
+```
+
+Inputs: `project`, `godot-version`, `affected`, `args`, `junit`.
+
+### pre-commit
+
+```yaml
+- repo: https://github.com/gimminsig256/godot-affected-checks
+  rev: v0.1.0
+  hooks:
+    - id: godot-affected-checks
+```
 
 ## graphify
 

@@ -29,9 +29,10 @@ godot-checks-graphify = "godot_checks.graphify.install:main"
 
 [tool.setuptools]
 packages = ["godot_checks", "godot_checks.graphify"]
+include-package-data = false
 
 [tool.setuptools.package-data]
-"godot_checks" = ["py.typed"]
+"godot_checks" = ["py.typed", "addon/*.gd", "addon/*.tscn"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

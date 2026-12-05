@@ -1,0 +1,7 @@
+- id: godot-affected-checks
+  name: godot checks (affected)
+  description: Run the Godot checks the staged change can reach.
+  entry: godot-checks run --affected
+  language: python
+  pass_filenames: false
+  always_run: true

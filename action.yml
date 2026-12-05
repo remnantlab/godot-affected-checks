@@ -1,0 +1,63 @@
+name: godot-affected-checks
+description: Run a Godot project's checks (plain, GUT, gdUnit4) headless, or only the ones a pull request reaches.
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  project:
+    description: Path to the Godot project (the folder with project.godot)
+    default: "."
+  godot-version:
+    description: Godot release tag
+    default: 4.7.2-stable
+  affected:
+    description: "true: run only what the change reaches (pull requests: against the base branch)"
+    default: "false"
+  args:
+    description: Extra arguments for `godot-checks run`
+    default: ""
+  junit:
+    description: Where to write the JUnit report ("" for none)
+    default: godot-checks.xml
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: pip install "$GITHUB_ACTION_PATH"
+    - shell: bash
+      env:
+        V: ${{ inputs.godot-version }}
+      run: |
+        base="https://github.com/godotengine/godot/releases/download/$V"
+        case "$RUNNER_OS" in
+          Linux)   zip="Godot_v${V}_linux.x86_64.zip"; bin="Godot_v${V}_linux.x86_64" ;;
+          macOS)   zip="Godot_v${V}_macos.universal.zip"; bin="Godot.app/Contents/MacOS/Godot" ;;
+          Windows) zip="Godot_v${V}_win64.exe.zip"; bin="Godot_v${V}_win64_console.exe" ;;
+        esac
+        mkdir -p "$RUNNER_TEMP/godot" && cd "$RUNNER_TEMP/godot"
+        curl -fsSLO "$base/$zip" && curl -fsSLO "$base/SHA512-SUMS.txt"
+        grep " $zip\$" SHA512-SUMS.txt | shasum -a 512 -c -
+        unzip -q "$zip"
+        echo "GODOT=$PWD/$bin" >> "$GITHUB_ENV"
+    - shell: bash
+      env:
+        AFFECTED: ${{ inputs.affected }}
+        BASE: ${{ github.base_ref }}
+        JUNIT: ${{ inputs.junit }}
+        PROJECT: ${{ inputs.project }}
+        EXTRA: ${{ inputs.args }}
+      run: |
+        set -- run
+        if [ "$AFFECTED" = "true" ]; then
+          set -- "$@" --affected
+          if [ -n "$BASE" ]; then
+            git fetch --quiet origin "$BASE"
+            set -- "$@" --base "origin/$BASE"
+          fi
+        fi
+        [ -n "$JUNIT" ] && set -- "$@" --junit "$JUNIT"
+        # shellcheck disable=SC2086
+        godot-checks -C "$PROJECT" "$@" $EXTRA
