@@ -72,6 +72,7 @@ godot-checks run --affected --base origin/main   # + main 이후 커밋까지
 godot-checks run --strict             # 엔진 ERROR: 줄과 종료 시 누수도 실패로
 godot-checks run --junit report.xml   # CI용 JUnit XML
 godot-checks run --shard 2/4          # 4조각 중 2번째 (CI 병렬)
+godot-checks run --shard 2/4 --timings checks/timings.json   # 걸리는 시간이 고르게
 godot-checks run --watch              # 저장할 때마다 영향받는 것을 다시 돌림
 godot-checks run --failed-first       # 지난번에 실패한 것부터
 godot-checks untested                 # 어떤 검사도 닿지 않는 스크립트
@@ -84,6 +85,11 @@ godot-checks doctor
 하나라도 실패하면 종료 코드는 1이다. GitHub Actions에서는 실행 결과 표가 작업 요약
 페이지(`$GITHUB_STEP_SUMMARY`)에 실패한 것부터 남는다. 실패한 목록은
 `.godot/godot-checks-last.json`에 두고 `--failed-first`가 읽는다.
+
+`--timings 파일`은 검사 파일마다 걸린 초를 저장한다. 이 옵션을 주고 돌리면 파일이
+갱신되고, `--shard`는 개수가 아니라 걸리는 시간이 고르게 나눈다. 느린 검사 하나
+때문에 한 조각만 늦게 끝나는 일을 막는다. 모든 CI 작업이 같은 파일을 읽어야 같은
+조각이 나오므로 파일은 커밋한다. 파일에 없는 새 검사는 중간값으로 친다.
 
 ## 검사 쓰기
 

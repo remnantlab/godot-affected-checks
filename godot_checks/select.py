@@ -112,12 +112,23 @@ def untested(proj: Project, suite: Suite) -> list[str]:
                   and not s.startswith("res://addons/godot_checks/"))
 
 
-def shard(suite: Suite, index: int, total: int) -> Suite:
-    """The index-th of total even slices (1-based), the same on every machine."""
+def shard(suite: Suite, index: int, total: int, times: dict[str, float] | None = None) -> Suite:
+    """The index-th of total slices (1-based), the same on every machine given the same
+    *times* (seconds per check file): even counts without them, even run time with them."""
     if not 1 <= index <= total:
         raise SystemExit(f"--shard {index}/{total}: want 1 <= N <= M")
     ordered = sorted(suite.all())
-    mine = {p for i, p in enumerate(ordered) if i % total == index - 1}
+    if not times:
+        return suite.keep({p for i, p in enumerate(ordered) if i % total == index - 1})
+    known = sorted(times[p] for p in ordered if p in times)
+    guess = known[len(known) // 2] if known else 1.0      # a new check costs the median
+    loads, mine = [0.0] * total, set()
+    # Longest first, each to the lightest slice so far.
+    for p in sorted(ordered, key=lambda p: (-times.get(p, guess), p)):
+        k = min(range(total), key=lambda k: (loads[k], k))
+        loads[k] += times.get(p, guess)
+        if k == index - 1:
+            mine.add(p)
     return suite.keep(mine)
 
 

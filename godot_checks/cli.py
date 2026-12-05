@@ -65,7 +65,7 @@ def cmd_run(args) -> int:
             i, n = (int(x) for x in args.shard.split("/"))
         except ValueError:
             raise SystemExit(f"--shard wants N/M, got {args.shard}")
-        suite = select.shard(suite, i, n)
+        suite = select.shard(suite, i, n, _read_times(args.timings) if args.timings else None)
     if not suite.all():
         print("nothing to run")
         return 0
@@ -93,6 +93,8 @@ def cmd_run(args) -> int:
     if args.junit:
         runner.write_junit(results, Path(args.junit))
     _save_failed(cfg, results)
+    if args.timings:
+        _save_times(Path(args.timings), results, suite)
     bad = sum(1 for r in results if not r.ok)
     print(f"\n{len(results) - bad} of {len(results)} runs passed")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -125,6 +127,25 @@ def _save_failed(cfg, results: list[runner.Result]) -> None:
         (cfg.root / LAST).write_text(json.dumps({"failed": sorted(failed)}, indent=1), encoding="utf-8")
     except OSError:
         pass
+
+
+def _read_times(path: str) -> dict[str, float]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: float(v) for k, v in data.items() if isinstance(v, (int, float))} if isinstance(data, dict) else {}
+
+
+def _save_times(path: Path, results: list[runner.Result], suite: select.Suite) -> None:
+    """Seconds per check file, merged into *path*. A GUT or gdUnit4 run is one process
+    for many files, so its time is shared out evenly among them."""
+    times = _read_times(str(path))
+    for r in results:
+        files = [r.name] if r.kind == "plain" else getattr(suite, r.kind)
+        for f in files:
+            times[f] = round(r.took / len(files), 2)
+    path.write_text(json.dumps(dict(sorted(times.items())), indent=1) + "\n", encoding="utf-8")
 
 
 def _cell(text: str) -> str:
@@ -324,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--watch", action="store_true", help="re-run what each save reaches")
     r.add_argument("--interval", type=float, default=1.0, help="seconds between --watch scans")
     r.add_argument("--failed-first", action="store_true", help="start with what failed last time")
+    r.add_argument("--timings", help="JSON of seconds per check: --shard balances by it, runs update it")
     r.set_defaults(func=cmd_run)
 
     a = sub.add_parser("affected", help="list the checks a change reaches")

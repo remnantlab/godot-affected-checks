@@ -87,6 +87,7 @@ godot-checks run --strict             # also fail on engine ERROR: lines and lea
 godot-checks run --junit report.xml   # JUnit XML for CI
 godot-checks run --dry-run            # list, do not run
 godot-checks run --shard 2/4          # slice 2 of 4, for parallel CI jobs
+godot-checks run --shard 2/4 --timings checks/timings.json   # slices of even run time
 godot-checks run --watch              # re-run what each save reaches, until Ctrl+C
 godot-checks run --failed-first       # start with what failed last time
 godot-checks untested                 # scripts no check or test reaches
@@ -100,6 +101,11 @@ godot-checks doctor                   # Godot, project, what was found
 Exit code 1 when anything failed. In GitHub Actions a table of the runs goes to
 the job's summary page (`$GITHUB_STEP_SUMMARY`), failures first. What failed is
 kept in `.godot/godot-checks-last.json` for `--failed-first`.
+
+`--timings FILE` keeps seconds per check file; any run with it updates the file,
+and `--shard` then splits by run time instead of by count, so one slow check does
+not hold up a slice. Commit the file: every CI job must read the same one to cut
+the same slices. A check missing from it counts as the median.
 
 ## Writing checks
 
