@@ -111,7 +111,8 @@ def test_discover_and_by_name():
     p = project.load(EXAMPLE, cfg.ignore)
     suite = select.discover(cfg, p)
     assert "res://checks/check_enemy.gd" in suite.plain
-    assert select.by_name(suite, ["enemy"]).all() == ["res://checks/check_enemy.gd"]
+    for name in ("enemy", "check_enemy", "check_enemy.gd", "res://checks/check_enemy.gd"):
+        assert select.by_name(suite, [name]).all() == ["res://checks/check_enemy.gd"]
     with pytest.raises(SystemExit):
         select.by_name(suite, ["nope"])
 

@@ -5,6 +5,7 @@ the rest of the project; `project.py` resolves the names it collects.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -46,6 +47,28 @@ class Script:
     paths: dict[str, int] = field(default_factory=dict)   # res:// string -> first line
     uses: list[tuple[str | None, str, int]] = field(default_factory=list)  # (func, name, line)
     errors: bool = False                 # tree-sitter found a syntax error
+    dynamic: list[tuple[int, str]] = field(default_factory=list)  # (line, call) loads by computed path
+
+
+# Calls that take a resource path. A first argument that is not a plain string is a
+# path built at run time, so the graph cannot follow it.
+_LOADERS = {"load", "preload", "load_threaded_request", "change_scene_to_file"}
+_CONST = re.compile(r"(?:^|\.)[A-Z][A-Z0-9_]*$")
+
+
+def _note_dynamic(name: str, receiver: str | None, args: ts.Node | None, out: Script) -> None:
+    if not (name in _LOADERS or (name == "open" and receiver == "FileAccess")):
+        return
+    first = args.named_children[0] if args is not None and args.named_children else None
+    if first is None or first.type == "string":
+        return
+    text = _text(first)
+    # shortcut: an ALL_CAPS name is taken for a const whose string is already in the graph;
+    # a const built from a variable slips through. Resolve consts if that ever bites.
+    if first.type in ("identifier", "attribute") and _CONST.search(text):
+        return
+    call = f"{receiver}.{name}" if receiver else name
+    out.dynamic.append((_line(first), f"{call}({text[:60]})"))
 
 
 def _text(node: ts.Node) -> str:
@@ -206,6 +229,7 @@ def _walk(node: ts.Node, out: Script, scope: str, func: str | None,
         callee = node.named_children[0] if node.named_children else None
         if callee is not None and callee.type == "identifier":
             out.calls.append(Call(None, _text(callee), _line(node), func, scope))
+            _note_dynamic(_text(callee), None, node.named_children[1] if len(node.named_children) > 1 else None, out)
         for child in node.named_children[1:]:
             _walk(child, out, scope, func, locals_)
         return
@@ -254,6 +278,8 @@ def _attribute(node: ts.Node, out: Script, scope: str, func: str | None,
                 rec = receiver if i == 1 else None
                 out.calls.append(Call(rec, _text(ident), _line(part), func, scope,
                                       locals_.get(rec) if rec else None))
+                _note_dynamic(_text(ident), rec,
+                              part.named_children[1] if len(part.named_children) > 1 else None, out)
             for arg in part.named_children[1:]:
                 _walk(arg, out, scope, func, locals_)
         elif part.type == "identifier" and i == 1 and receiver is not None:

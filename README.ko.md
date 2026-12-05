@@ -58,6 +58,10 @@ Python 3.11 이상이 필요하다. Godot 4는 `GODOT` 환경 변수, `PATH`의 
 실패한 파일은 본문의 이름을 전부 모아서 대신 쓴다. 작업 중에는 `--affected`를 쓰고,
 CI에서는 전체를 돌리는 걸 권한다.
 
+`doctor`는 경로를 실행 중에 만드는 `load()`, `preload()`, `change_scene_to_file()`,
+`FileAccess.open()`을 모두 보여 준다. `--affected`가 놓칠 수 있는 곳이다. `why`는
+연결을 못 찾았을 때 그 검사가 닿는 곳 중 이런 호출을 보여 준다.
+
 ## 명령
 
 ```
@@ -69,6 +73,7 @@ godot-checks run --strict             # 엔진 ERROR: 줄과 종료 시 누수�
 godot-checks run --junit report.xml   # CI용 JUnit XML
 godot-checks run --shard 2/4          # 4조각 중 2번째 (CI 병렬)
 godot-checks run --watch              # 저장할 때마다 영향받는 것을 다시 돌림
+godot-checks run --failed-first       # 지난번에 실패한 것부터
 godot-checks untested                 # 어떤 검사도 닿지 않는 스크립트
 godot-checks affected                 # 무엇이 돌지, 전체라면 왜인지
 godot-checks why checks/check_player.gd data/items.json
@@ -76,7 +81,9 @@ godot-checks graph [--json]
 godot-checks doctor
 ```
 
-하나라도 실패하면 종료 코드는 1이다.
+하나라도 실패하면 종료 코드는 1이다. GitHub Actions에서는 실행 결과 표가 작업 요약
+페이지(`$GITHUB_STEP_SUMMARY`)에 실패한 것부터 남는다. 실패한 목록은
+`.godot/godot-checks-last.json`에 두고 `--failed-first`가 읽는다.
 
 ## 검사 쓰기
 

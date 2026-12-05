@@ -190,7 +190,8 @@ def ensure_imported(godot: str, cfg: Config) -> None:
 
 
 def run_all(godot: str, cfg: Config, plain: list[str], gut: list[str], gdunit: list[str],
-            on_result=None) -> list[Result]:
+            on_result=None, first: set[str] = frozenset()) -> list[Result]:
+    """*first*: check paths, or "gut"/"gdunit", to start (and report) ahead of the rest."""
     if plain or gut or gdunit:
         ensure_imported(godot, cfg)
     jobs = cfg.jobs or os.cpu_count() or 1
@@ -202,11 +203,14 @@ def run_all(godot: str, cfg: Config, plain: list[str], gut: list[str], gdunit: l
 
     lane = ThreadPoolExecutor(1)       # checks that share user:// run one at a time
     pool = ThreadPoolExecutor(max(1, jobs - 1)) if jobs > 1 else lane
-    futures = [(lane if is_serial(p) else pool).submit(run_plain, godot, cfg, p) for p in plain]
+    runs = [(p, lambda p=p: (lane if is_serial(p) else pool).submit(run_plain, godot, cfg, p))
+            for p in plain]
     if gut:
-        futures.append(lane.submit(run_gut, godot, cfg, gut))
+        runs.append(("gut", lambda: lane.submit(run_gut, godot, cfg, gut)))
     if gdunit:
-        futures.append(lane.submit(run_gdunit, godot, cfg, gdunit))
+        runs.append(("gdunit", lambda: lane.submit(run_gdunit, godot, cfg, gdunit)))
+    runs.sort(key=lambda r: r[0] not in first)     # stable: the rest keep their order
+    futures = [submit() for _, submit in runs]
     results = []
     for f in futures:
         r = f.result()

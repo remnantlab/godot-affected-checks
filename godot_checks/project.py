@@ -17,6 +17,7 @@ from . import __version__
 from .gdscript import Script, parse
 
 CACHE = ".godot/godot-checks-cache.pickle"
+_CACHE_KEY = (__version__, 2)   # bump the 2 when gdscript.Script changes shape
 
 TEXT_RESOURCES = (".tscn", ".tres", ".godot")
 # Godot's text resources: ext_resource lines carry the path, and uid when known.
@@ -147,7 +148,7 @@ def _read_cache(root: Path) -> dict:
     try:
         with open(root / CACHE, "rb") as f:
             data = pickle.load(f)
-        return data["scripts"] if data.get("version") == __version__ else {}
+        return data["scripts"] if data.get("version") == _CACHE_KEY else {}
     except Exception:          # missing, stale or unreadable: parse afresh
         return {}
 
@@ -158,7 +159,7 @@ def _write_cache(root: Path, scripts: dict) -> None:
     try:
         tmp = root / (CACHE + ".tmp")
         with open(tmp, "wb") as f:
-            pickle.dump({"version": __version__, "scripts": scripts}, f)
+            pickle.dump({"version": _CACHE_KEY, "scripts": scripts}, f)
         tmp.replace(root / CACHE)
     except OSError:
         pass

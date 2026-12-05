@@ -68,7 +68,7 @@ def discover(cfg: Config, proj: Project) -> Suite:
 
 
 def by_name(suite: Suite, names: list[str]) -> Suite:
-    """`combat` picks check_combat.gd, test_combat.gd and combat_test.gd."""
+    """`combat` picks check_combat.gd, test_combat.gd and combat_test.gd; a file name picks itself."""
     def stem(res: str) -> str:
         s = res.rsplit("/", 1)[-1][:-3]
         for cut in ("check_", "test_"):
@@ -79,8 +79,12 @@ def by_name(suite: Suite, names: list[str]) -> Suite:
                 s = s[:-len(cut)]
         return s
 
-    wanted = {p for p in suite.all() if stem(p) in names or p in names}
-    missing = [n for n in names if not any(stem(p) == n or p == n for p in wanted)]
+    def hits(p: str, n: str) -> bool:      # combat, check_combat, check_combat.gd or res://...
+        file = p.rsplit("/", 1)[-1]
+        return n in (stem(p), file, file[:-3], p)
+
+    wanted = {p for p in suite.all() if any(hits(p, n) for n in names)}
+    missing = [n for n in names if not any(hits(p, n) for p in wanted)]
     if missing:
         raise SystemExit(f"no checks named {', '.join(missing)}")
     return suite.keep(wanted)
@@ -135,3 +139,13 @@ def why(proj: Project, start: str, target: str) -> list[str] | None:
                 prev[nxt] = cur
                 queue.append(nxt)
     return None
+
+
+def blind_spots(proj: Project, start: str | None = None) -> list[tuple[str, int, str]]:
+    """(script, line, call) for loads by a computed path: what *start* reaches, or every script."""
+    names = sorted(reach(proj, start) if start else proj.scripts)
+    return [(s, line, call) for s in names if s in proj.scripts and not s.startswith(OWN_ADDON)
+            for line, call in proj.scripts[s].dynamic]
+
+
+OWN_ADDON = "res://addons/godot_checks/"   # the runner loads checks by path on purpose

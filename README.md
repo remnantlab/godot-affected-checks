@@ -71,6 +71,10 @@ variables or `call("name")` are not followed; file-level edges usually cover the
 anyway, and where a script fails to parse its names are collected from the raw
 text instead. Use `--affected` while working and the full suite in CI.
 
+`doctor` lists every `load()`, `preload()`, `change_scene_to_file()` and
+`FileAccess.open()` whose path is built at runtime: those are where `--affected` is
+blind. `why` lists the ones a check reaches when it finds no chain.
+
 ## Commands
 
 ```
@@ -84,6 +88,7 @@ godot-checks run --junit report.xml   # JUnit XML for CI
 godot-checks run --dry-run            # list, do not run
 godot-checks run --shard 2/4          # slice 2 of 4, for parallel CI jobs
 godot-checks run --watch              # re-run what each save reaches, until Ctrl+C
+godot-checks run --failed-first       # start with what failed last time
 godot-checks untested                 # scripts no check or test reaches
 godot-checks affected                 # what would run, and why everything if so
 godot-checks why checks/check_player.gd data/items.json
@@ -92,7 +97,9 @@ godot-checks init                     # copy the addon, write a first check
 godot-checks doctor                   # Godot, project, what was found
 ```
 
-Exit code 1 when anything failed.
+Exit code 1 when anything failed. In GitHub Actions a table of the runs goes to
+the job's summary page (`$GITHUB_STEP_SUMMARY`), failures first. What failed is
+kept in `.godot/godot-checks-last.json` for `--failed-first`.
 
 ## Writing checks
 
@@ -246,6 +253,8 @@ installs uv, this package and a checksum-verified Godot Linux build, and exports
 - C# is read with patterns, not a parser: a `.cs` file uses the types it names
   (declared in other `.cs` files, or GDScript `class_name`s) and the `res://` paths
   it mentions. Good enough to pick tests, not a C# call graph.
+- Blind spots are found by call name: an ALL_CAPS argument is taken for a const
+  whose string the graph already has, so `load(SCENE)` is not reported.
 - Parsed scripts are cached in `.godot/godot-checks-cache.pickle` by file time and
   size (only when `.godot/` exists); delete it to start fresh.
 - tree-sitter-gdscript publishes wheels for Linux x86_64, macOS arm64 and

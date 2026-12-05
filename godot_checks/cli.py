@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -53,6 +54,7 @@ def cmd_run(args) -> int:
     suite = select.discover(cfg, proj)
     if args.names:
         suite = select.by_name(suite, args.names)
+    changed, reasons = [], []
     if args.affected:
         suite, changed, reasons = _affected(args, cfg, proj, suite)
         print(f"{len(changed)} changed file(s)")
@@ -85,12 +87,64 @@ def cmd_run(args) -> int:
             for line in (shown or r.output.splitlines()[-8:])[:30]:
                 print(f"       {line.strip()[:160]}")
 
-    results = runner.run_all(godot, cfg, suite.plain, suite.gut, suite.gdunit, on_result=show)
+    first = _last_failed(cfg) if args.failed_first else set()
+    results = runner.run_all(godot, cfg, suite.plain, suite.gut, suite.gdunit, on_result=show,
+                             first=first)
     if args.junit:
         runner.write_junit(results, Path(args.junit))
+    _save_failed(cfg, results)
     bad = sum(1 for r in results if not r.ok)
     print(f"\n{len(results) - bad} of {len(results)} runs passed")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(_summary(results, changed if args.affected else None, reasons if args.affected else []))
     return 1 if bad else 0
+
+
+LAST = ".godot/godot-checks-last.json"
+
+
+def _key(r: runner.Result) -> str:
+    return r.name if r.kind == "plain" else r.kind
+
+
+def _last_failed(cfg) -> set[str]:
+    try:
+        return set(json.loads((cfg.root / LAST).read_text(encoding="utf-8"))["failed"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def _save_failed(cfg, results: list[runner.Result]) -> None:
+    """Keep what failed; what passed now drops out, what did not run stays as it was."""
+    ran = {_key(r) for r in results}
+    failed = (_last_failed(cfg) - ran) | {_key(r) for r in results if not r.ok}
+    try:
+        (cfg.root / LAST).parent.mkdir(exist_ok=True)
+        (cfg.root / LAST).write_text(json.dumps({"failed": sorted(failed)}, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _summary(results: list[runner.Result], changed: list[str] | None, reasons: list[str]) -> str:
+    """Markdown for the GitHub Actions run page."""
+    bad = sum(1 for r in results if not r.ok)
+    out = [f"### godot-checks: {len(results) - bad} of {len(results)} runs passed\n"]
+    if changed is not None:
+        out.append(f"{len(changed)} changed file(s)" +
+                   (f"; ran everything because {_cell('; '.join(reasons))}" if reasons else
+                    "; ran only what they reach") + "\n")
+    out += ["| | run | passed | time | why |", "|---|---|---:|---:|---|"]
+    for r in sorted(results, key=lambda r: r.ok):
+        passed = sum(1 for c in r.cases if not c.failure)
+        out.append(f"| {'✅' if r.ok else '❌'} | `{_cell(r.name)}` | {passed} | {r.took:.1f}s "
+                   f"| {_cell('; '.join(r.why))} |")
+    return "\n".join(out) + "\n\n"
 
 
 def _snapshot(cfg) -> dict[str, int]:
@@ -164,9 +218,20 @@ def cmd_why(args) -> int:
     chain = select.why(proj, check, target)
     if chain is None:
         print(f"{check} does not reach {target}")
+        blind = select.blind_spots(proj, check)
+        if blind:
+            print("  but it loads by computed paths the graph cannot follow; one may lead there:")
+            _print_blind(blind)
         return 1
     print("\n  uses ".join(chain))
     return 0
+
+
+def _print_blind(blind: list[tuple[str, int, str]], limit: int = 20) -> None:
+    for script, line, call in blind[:limit]:
+        print(f"    {script}:{line}  {call}")
+    if len(blind) > limit:
+        print(f"    ... {len(blind) - limit} more")
 
 
 def cmd_graph(args) -> int:
@@ -219,6 +284,9 @@ def cmd_doctor(args) -> int:
     print(f"scripts   {len(proj.scripts)}  (parse errors in {sum(s.errors for s in proj.scripts.values())})")
     print(f"autoloads {', '.join(proj.autoloads) or '-'}")
     print(f"checks    {len(suite.plain)} plain, {len(suite.gut)} GUT, {len(suite.gdunit)} gdUnit4")
+    blind = select.blind_spots(proj)
+    print(f"blind     {len(blind)} load(s) by computed path; --affected cannot follow these")
+    _print_blind(blind, 10)
     shipped = Path(__file__).parent / "addon"
     local = cfg.root / "addons" / "godot_checks"
     if not local.is_dir():
@@ -255,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--shard", help="run slice N of M (e.g. 2/4) for parallel CI jobs")
     r.add_argument("--watch", action="store_true", help="re-run what each save reaches")
     r.add_argument("--interval", type=float, default=1.0, help="seconds between --watch scans")
+    r.add_argument("--failed-first", action="store_true", help="start with what failed last time")
     r.set_defaults(func=cmd_run)
 
     a = sub.add_parser("affected", help="list the checks a change reaches")

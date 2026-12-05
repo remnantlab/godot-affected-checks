@@ -37,9 +37,11 @@ def _cli(*argv: str) -> str:
 
 @server.tool()
 def run_checks(project: str = ".", names: list[str] | None = None, affected: bool = False,
-               base: str | None = None, files: list[str] | None = None, strict: bool = False) -> str:
+               base: str | None = None, files: list[str] | None = None, strict: bool = False,
+               failed_first: bool = False) -> str:
     """Run the project's checks headless. affected=True runs only what the current
-    git changes (or `files`) reach; `base` adds commits since that ref."""
+    git changes (or `files`) reach; `base` adds commits since that ref; failed_first
+    starts with what failed last time."""
     argv = ["-C", project, "run", *(names or [])]
     if affected:
         argv.append("--affected")
@@ -49,6 +51,8 @@ def run_checks(project: str = ".", names: list[str] | None = None, affected: boo
         argv += ["--files", *files]
     if strict:
         argv.append("--strict")
+    if failed_first:
+        argv.append("--failed-first")
     return _cli(*argv)
 
 
