@@ -227,3 +227,14 @@ def test_changed_files_in_a_subfolder_repo(tmp_path):
     git("mv", "game/a.gd", "game/b.gd")                           # renamed
     got = {p.name for p in select.changed_files(game, None)}
     assert {"new.gd", "a.gd", "b.gd"} <= got
+
+
+def test_import_settings_count_as_a_change_to_the_asset(tmp_path):
+    root = write(tmp_path, {
+        "project.godot": "",
+        "icon.png": "x",
+        "hud.gd": 'extends Control\nconst ICON = preload("res://icon.png")\n',
+        "checks/check_hud.gd": 'extends GodotCheck\nconst H = preload("res://hud.gd")\n',
+    })
+    hit, why = project.load(root).affected(["res://icon.png.import"])
+    assert not why and "res://checks/check_hud.gd" in hit

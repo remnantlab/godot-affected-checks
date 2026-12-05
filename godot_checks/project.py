@@ -27,7 +27,7 @@ _IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 
 # Changes to these never reach a running game.
 NOT_GAME_FILES = {".md", ".txt", ".yml", ".yaml", ".toml", ".py", ".sh", ".ps1", ".bat", ".gitignore",
-                  ".gitattributes", ".editorconfig", ".import", ".uid", ".tmp", ".bak"}
+                  ".gitattributes", ".editorconfig", ".uid", ".tmp", ".bak"}
 
 DEFAULT_IGNORE = [".godot/*", ".import/*", ".git/*", "addons/gut/*", "addons/gdUnit4/*"]
 
@@ -89,6 +89,9 @@ class Project:
         """What can see a change to *changed* (res paths), and why the answer is
         "everything" when it is. Returns (affected files, reasons to run all)."""
         reasons: list[str] = []
+        # icon.png.import holds icon.png's import settings: a change there is a
+        # change to what the game loads as icon.png.
+        changed = [c[:-len(".import")] if c.endswith(".import") else c for c in changed]
         known = set(self.uses) | {t for ts in self.uses.values() for t in ts}
         for res in changed:
             if res == "res://project.godot":
