@@ -27,3 +27,29 @@ jobs:
           v=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but pyproject says $v"; exit 1; }
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  announce:
+    # After PyPI has the version: a GitHub release, and a Bluesky post once the
+    # BLUESKY_HANDLE and BLUESKY_APP_PASSWORD secrets exist (skipped until then).
+    needs: pypi
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAS_BLUESKY: ${{ secrets.BLUESKY_APP_PASSWORD != '' }}
+    steps:
+      - name: GitHub release
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Bluesky
+        if: env.HAS_BLUESKY == 'true'
+        uses: cbrgm/bluesky-github-action@373a19c10f3d9eb13583babd1ff41067f69ca761  # v1.2.12
+        with:
+          handle: ${{ secrets.BLUESKY_HANDLE }}
+          password: ${{ secrets.BLUESKY_APP_PASSWORD }}
+          lang: en
+          text: >-
+            godot-affected-checks ${{ github.ref_name }} is out: runs only the Godot tests a change can reach.
+            https://github.com/remnantlab/godot-affected-checks/releases/tag/${{ github.ref_name }}
