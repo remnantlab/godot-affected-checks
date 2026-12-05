@@ -7,12 +7,16 @@ ext_resource), a class_name or autoload A mentions, or the base A extends.
 from __future__ import annotations
 
 import fnmatch
+import pickle
 import re
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from . import __version__
 from .gdscript import Script, parse
+
+CACHE = ".godot/godot-checks-cache.pickle"
 
 TEXT_RESOURCES = (".tscn", ".tres", ".godot")
 # Godot's text resources: ext_resource lines carry the path, and uid when known.
@@ -24,6 +28,9 @@ _ATTR = re.compile(r'(\w+)="([^"]*)"')
 _RES = re.compile(r'"(res://[^"]+)"')
 _UIDS = re.compile(r'"(uid://[a-z0-9]+)"')
 _IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
+_CS_CLASS = re.compile(r"\b(?:class|struct|record|interface|enum)\s+([A-Za-z_]\w*)")
+_CS_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+_CS_STRING = re.compile(r'@?"(?:[^"\\\n]|\\.)*"')
 
 # Changes to these never reach a running game.
 NOT_GAME_FILES = {".md", ".txt", ".yml", ".yaml", ".toml", ".py", ".sh", ".ps1", ".bat", ".gitignore",
@@ -54,6 +61,7 @@ class Project:
     uids: dict[str, str] = field(default_factory=dict)         # uid:// -> res path
     main_scene: str | None = None
     ignore: list[str] = field(default_factory=list)
+    cs_types: dict[str, set[str]] = field(default_factory=dict)   # C# type -> files declaring it
 
     def res(self, path: Path | str) -> str:
         """An absolute or project-relative path as the project names it: res://..."""
@@ -135,7 +143,28 @@ def _norm(path: str, base: str) -> str | None:
     return "res://" + "/".join(parts)
 
 
-def load(root: Path | str, ignore: list[str] | None = None) -> Project:
+def _read_cache(root: Path) -> dict:
+    try:
+        with open(root / CACHE, "rb") as f:
+            data = pickle.load(f)
+        return data["scripts"] if data.get("version") == __version__ else {}
+    except Exception:          # missing, stale or unreadable: parse afresh
+        return {}
+
+
+def _write_cache(root: Path, scripts: dict) -> None:
+    if not (root / ".godot").is_dir():
+        return                 # never create .godot/ ourselves: its absence means "not imported"
+    try:
+        tmp = root / (CACHE + ".tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump({"version": __version__, "scripts": scripts}, f)
+        tmp.replace(root / CACHE)
+    except OSError:
+        pass
+
+
+def load(root: Path | str, ignore: list[str] | None = None, cache: bool = True) -> Project:
     root = Path(root)
     if not (root / "project.godot").is_file():
         raise FileNotFoundError(f"no project.godot in {root}")
@@ -153,13 +182,16 @@ def load(root: Path | str, ignore: list[str] | None = None) -> Project:
 
     # uids first: autoloads and ext_resources may name a file by uid alone.
     texts: dict[str, str] = {}
+    stamps: dict[str, tuple[int, int]] = {}
     for p in files:
         res = proj.res(p)
         if p.suffix == ".uid":
             uid = p.read_text(encoding="utf-8", errors="replace").strip()
             proj.uids[uid] = res[:-len(".uid")]
-        elif p.suffix in TEXT_RESOURCES or p.suffix == ".gd":
+        elif p.suffix in TEXT_RESOURCES or p.suffix in (".gd", ".cs"):
             texts[res] = p.read_text(encoding="utf-8", errors="replace")
+            st = p.stat()
+            stamps[res] = (st.st_mtime_ns, st.st_size)
             m = _HEADER_UID.search(texts[res]) if p.suffix in (".tscn", ".tres") else None
             if m:
                 proj.uids[m.group(1)] = res
@@ -226,9 +258,14 @@ def load(root: Path | str, ignore: list[str] | None = None) -> Project:
         {proj.main_scene} if proj.main_scene else set())
 
     # Scripts: parse each, then index class_names before resolving names.
+    old = _read_cache(root) if cache else {}
+    fresh: dict[str, tuple[tuple[int, int], Script]] = {}
     for res, text in texts.items():
         if res.endswith(".gd"):
-            proj.scripts[res] = parse(text)
+            hit = old.get(res)
+            script = hit[1] if hit and hit[0] == stamps[res] else parse(text)
+            fresh[res] = (stamps[res], script)
+            proj.scripts[res] = script
             if proj.scripts[res].class_name:
                 proj.classes[proj.scripts[res].class_name] = res
     for res, script in proj.scripts.items():
@@ -257,6 +294,35 @@ def load(root: Path | str, ignore: list[str] | None = None) -> Project:
                 used.add(proj.autoloads[name])
         used.discard(res)
         proj.uses[res] = used
+
+    # C#: every type a .cs file declares, then edges to the files declaring the
+    # types it names, and to res:// paths it mentions (GD.Load<T>("res://...")).
+    cs_types: dict[str, set[str]] = {}
+    # Strings out first, so a "res://..." is not read as the start of a // comment.
+    cs_text = {res: _CS_COMMENT.sub(" ", _CS_STRING.sub('""', t))
+               for res, t in texts.items() if res.endswith(".cs")}
+    for res, text in cs_text.items():
+        for name in _CS_CLASS.findall(text):
+            cs_types.setdefault(name, set()).add(res)
+    for res, text in cs_text.items():
+        used = set()
+        for name in set(_IDENT.findall(text)):
+            used |= cs_types.get(name, set())
+            if name in proj.classes:
+                used.add(proj.classes[name])
+            if name in proj.autoload_files:
+                used.add(proj.autoload_files[name])
+        raw = texts[res]       # paths from the raw text: comment stripping eats the // in res://
+        for path in set(_RES.findall(raw)) | set(_UIDS.findall(raw)):
+            tgt = resolve(path, res)
+            if tgt:
+                used.add(tgt)
+        used.discard(res)
+        proj.uses[res] = used
+    proj.cs_types = cs_types
+
+    if cache and fresh != old:
+        _write_cache(root, fresh)
 
     # Text resources with no ext_resource still exist as nodes.
     for res in texts:

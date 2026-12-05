@@ -47,6 +47,8 @@ def _affected(args, cfg, proj, suite: select.Suite) -> tuple[select.Suite, list[
 
 
 def cmd_run(args) -> int:
+    if args.watch:
+        return watch(args)
     cfg, proj = _setup(args)
     suite = select.discover(cfg, proj)
     if args.names:
@@ -56,6 +58,12 @@ def cmd_run(args) -> int:
         print(f"{len(changed)} changed file(s)")
         for r in reasons:
             print(f"  running everything: {r}")
+    if args.shard:
+        try:
+            i, n = (int(x) for x in args.shard.split("/"))
+        except ValueError:
+            raise SystemExit(f"--shard wants N/M, got {args.shard}")
+        suite = select.shard(suite, i, n)
     if not suite.all():
         print("nothing to run")
         return 0
@@ -83,6 +91,57 @@ def cmd_run(args) -> int:
     bad = sum(1 for r in results if not r.ok)
     print(f"\n{len(results) - bad} of {len(results)} runs passed")
     return 1 if bad else 0
+
+
+def _snapshot(cfg) -> dict[str, int]:
+    out = {}
+    for p in cfg.root.rglob("*"):
+        rel = p.relative_to(cfg.root).as_posix()
+        if rel.startswith(".") or "/." in rel or project_mod._ignored(rel, cfg.ignore) or not p.is_file():
+            continue
+        try:
+            out[rel] = p.stat().st_mtime_ns
+        except OSError:
+            pass
+    return out
+
+
+def watch(args) -> int:
+    """Re-run what each save reaches, until Ctrl+C."""
+    import time
+    root = config_mod.find_root(Path(args.project))
+    cfg = config_mod.load(root)
+    before = _snapshot(cfg)
+    print(f"watching {root} (Ctrl+C stops)", flush=True)
+    try:
+        while True:
+            time.sleep(args.interval)
+            now = _snapshot(cfg)
+            changed = sorted(k for k in now.keys() | before.keys() if now.get(k) != before.get(k))
+            before = now
+            if not changed:
+                continue
+            time.sleep(0.3)          # let an editor finish writing
+            before = _snapshot(cfg)
+            print(f"\n-- {', '.join(changed[:5])}{' ...' if len(changed) > 5 else ''}", flush=True)
+            sub = argparse.Namespace(**{**vars(args), "watch": False, "affected": True,
+                                        "files": [str(root / c) for c in changed], "base": None})
+            try:
+                cmd_run(sub)
+            except SystemExit as e:  # a bad edit (no checks named, import failed) keeps watching
+                print(e, flush=True)
+    except KeyboardInterrupt:
+        return 0
+
+
+def cmd_untested(args) -> int:
+    cfg, proj = _setup(args)
+    suite = select.discover(cfg, proj)
+    left = select.untested(proj, suite)
+    for s in left:
+        print(s)
+    print(f"{len(left)} of {len(proj.scripts)} scripts are reached by no check or test")
+    return 0
 
 
 def cmd_affected(args) -> int:
@@ -173,7 +232,8 @@ def cmd_doctor(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):     # not when captured (the MCP server)
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(prog="godot-checks", description=__doc__)
     ap.add_argument("-C", "--project", default=".", help="the Godot project (default: here)")
     from . import __version__
@@ -192,11 +252,17 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--strict", action="store_true", help="also fail on engine ERROR: lines and leaks")
     r.add_argument("--junit", help="write a JUnit XML report here")
     r.add_argument("--dry-run", action="store_true", help="list what would run")
+    r.add_argument("--shard", help="run slice N of M (e.g. 2/4) for parallel CI jobs")
+    r.add_argument("--watch", action="store_true", help="re-run what each save reaches")
+    r.add_argument("--interval", type=float, default=1.0, help="seconds between --watch scans")
     r.set_defaults(func=cmd_run)
 
     a = sub.add_parser("affected", help="list the checks a change reaches")
     change_opts(a)
     a.set_defaults(func=cmd_affected)
+
+    u = sub.add_parser("untested", help="list scripts no check or test reaches")
+    u.set_defaults(func=cmd_untested)
 
     w = sub.add_parser("why", help="show how a check reaches a file")
     w.add_argument("check")

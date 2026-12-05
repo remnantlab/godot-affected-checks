@@ -67,6 +67,9 @@ godot-checks run --affected           # 커밋하지 않은 변경이 닿는 것
 godot-checks run --affected --base origin/main   # + main 이후 커밋까지
 godot-checks run --strict             # 엔진 ERROR: 줄과 종료 시 누수도 실패로
 godot-checks run --junit report.xml   # CI용 JUnit XML
+godot-checks run --shard 2/4          # 4조각 중 2번째 (CI 병렬)
+godot-checks run --watch              # 저장할 때마다 영향받는 것을 다시 돌림
+godot-checks untested                 # 어떤 검사도 닿지 않는 스크립트
 godot-checks affected                 # 무엇이 돌지, 전체라면 왜인지
 godot-checks why checks/check_player.gd data/items.json
 godot-checks graph [--json]
@@ -102,6 +105,9 @@ func run() -> void:
   `uv tool run --from graphifyy godot-checks-graphify install`.
 - **성능 측정:** `bench.gd`는 장면을 N개 띄워서 평균, 중앙값, 99%, 최악 프레임 시간을
   잰다.
+- **AI 에이전트 (MCP):** `godot-checks-mcp`가 run_checks, affected_checks, why, untested,
+  doctor 도구를 준다. `pip install "godot-affected-checks[mcp]"`.
+- **C#:** `.cs` 파일이 쓰는 타입 이름과 `res://` 경로로 연결한다(파서가 아닌 패턴).
 - **Claude Code:** `hooks/claude-session-start.sh`가 클라우드 세션에 uv, 이 패키지,
   체크섬을 확인한 Godot을 깔고 `GODOT`을 잡아 준다.
 

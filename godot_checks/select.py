@@ -86,6 +86,37 @@ def by_name(suite: Suite, names: list[str]) -> Suite:
     return suite.keep(wanted)
 
 
+def reach(proj: Project, start: str) -> set[str]:
+    """Everything *start* uses, directly or through others."""
+    seen = {start}
+    queue = deque([start])
+    while queue:
+        for nxt in proj.uses.get(queue.popleft(), ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    return seen
+
+
+def untested(proj: Project, suite: Suite) -> list[str]:
+    """Scripts no check or test reaches."""
+    covered: set[str] = set()
+    for t in suite.all():
+        covered |= reach(proj, t)
+    tests = set(suite.all())
+    return sorted(s for s in proj.scripts if s not in covered and s not in tests
+                  and not s.startswith("res://addons/godot_checks/"))
+
+
+def shard(suite: Suite, index: int, total: int) -> Suite:
+    """The index-th of total even slices (1-based), the same on every machine."""
+    if not 1 <= index <= total:
+        raise SystemExit(f"--shard {index}/{total}: want 1 <= N <= M")
+    ordered = sorted(suite.all())
+    mine = {p for i, p in enumerate(ordered) if i % total == index - 1}
+    return suite.keep(mine)
+
+
 def why(proj: Project, start: str, target: str) -> list[str] | None:
     """The shortest chain of "uses" from *start* to *target*, or None."""
     prev: dict[str, str | None] = {start: None}

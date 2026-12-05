@@ -82,6 +82,9 @@ godot-checks run --affected --files scripts/enemy.gd
 godot-checks run --strict             # also fail on engine ERROR: lines and leaks at exit
 godot-checks run --junit report.xml   # JUnit XML for CI
 godot-checks run --dry-run            # list, do not run
+godot-checks run --shard 2/4          # slice 2 of 4, for parallel CI jobs
+godot-checks run --watch              # re-run what each save reaches, until Ctrl+C
+godot-checks untested                 # scripts no check or test reaches
 godot-checks affected                 # what would run, and why everything if so
 godot-checks why checks/check_player.gd data/items.json
 godot-checks graph [--json]           # the whole dependency graph
@@ -218,6 +221,17 @@ Spawns the copies on rings, plays their animation (`--every K` advances each one
 every Kth frame, `--frozen` stops it), and prints average, median, 99th percentile
 and worst frame time. Vsync is off unless `--vsync`. Run it windowed.
 
+## AI agents (MCP)
+
+`godot-checks-mcp` is an MCP server with five tools: `run_checks` (all, by name,
+or affected), `affected_checks`, `why`, `untested` and `doctor`. An agent can run
+what its edit reaches and read why a check was picked.
+
+```
+pip install "godot-affected-checks[mcp]"
+claude mcp add godot-checks -- godot-checks-mcp
+```
+
 ## Claude Code
 
 `hooks/claude-session-start.sh` is a SessionStart hook for cloud sessions: it
@@ -229,7 +243,11 @@ installs uv, this package and a checksum-verified Godot Linux build, and exports
 - The grammar ([tree-sitter-gdscript](https://pypi.org/project/tree-sitter-gdscript/))
   lags the newest syntax in places (one-line lambdas with `if`, non-ASCII
   identifiers); such files fall back to collecting every name in their text.
-- C# scripts are not parsed; a changed `.cs` file reaches only what names it by path.
+- C# is read with patterns, not a parser: a `.cs` file uses the types it names
+  (declared in other `.cs` files, or GDScript `class_name`s) and the `res://` paths
+  it mentions. Good enough to pick tests, not a C# call graph.
+- Parsed scripts are cached in `.godot/godot-checks-cache.pickle` by file time and
+  size (only when `.godot/` exists); delete it to start fresh.
 - tree-sitter-gdscript publishes wheels for Linux x86_64, macOS arm64 and
   Windows x64; elsewhere pip builds it from source (a C compiler is needed).
 
