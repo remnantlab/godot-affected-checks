@@ -51,5 +51,5 @@ jobs:
           password: ${{ secrets.BLUESKY_APP_PASSWORD }}
           lang: en
           text: >-
-            godot-affected-checks ${{ github.ref_name }} is out: runs only the Godot tests a change can reach.
+            godot-affected-checks ${{ github.ref_name }} is out: keeps Godot CI from passing a broken project.
             https://github.com/remnantlab/godot-affected-checks/releases/tag/${{ github.ref_name }}
