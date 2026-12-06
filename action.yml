@@ -1,5 +1,5 @@
 name: godot-affected-checks
-description: Run a Godot project's checks (plain, GUT, gdUnit4) headless, or only the ones a pull request reaches.
+description: Keep Godot CI from passing a broken project - scan without tests, then run checks (plain, GUT, gdUnit4) or only the ones a pull request reaches.
 branding:
   icon: check-circle
   color: blue
@@ -13,6 +13,9 @@ inputs:
   affected:
     description: "true: run only what the change reaches (pull requests: against the base branch)"
     default: "false"
+  scan:
+    description: "true: run `godot-checks scan` (import, compile, smoke) before the checks"
+    default: "true"
   args:
     description: Extra arguments for `godot-checks run`
     default: ""
@@ -43,6 +46,11 @@ runs:
         grep " $zip\$" SHA512-SUMS.txt | $sum -c -
         unzip -q "$zip"
         echo "GODOT=$PWD/$bin" >> "$GITHUB_ENV"
+    - shell: bash
+      if: inputs.scan == 'true'
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: godot-checks -C "$PROJECT" scan
     - shell: bash
       env:
         AFFECTED: ${{ inputs.affected }}

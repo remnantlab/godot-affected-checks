@@ -101,6 +101,11 @@ class Project:
         # icon.png.import holds icon.png's import settings: a change there is a
         # change to what the game loads as icon.png.
         changed = [c[:-len(".import")] if c.endswith(".import") else c for c in changed]
+        # checks/snapshots/check_x/<name>.txt belongs to checks/check_x.gd (expect_snapshot).
+        for c in list(changed):
+            m = re.match(r"(res://.*)/snapshots/([^/]+)/[^/]+$", c)
+            if m and self.file(f"{m.group(1)}/{m.group(2)}.gd").is_file():
+                changed.append(f"{m.group(1)}/{m.group(2)}.gd")
         known = set(self.uses) | {t for ts in self.uses.values() for t in ts}
         for res in changed:
             if res == "res://project.godot":

@@ -2,25 +2,44 @@
 
 **English** · [한국어](https://github.com/remnantlab/godot-affected-checks/blob/main/README.ko.md) · [简体中文](https://github.com/remnantlab/godot-affected-checks/blob/main/README.zh-CN.md) · [日本語](https://github.com/remnantlab/godot-affected-checks/blob/main/README.ja.md)
 
-Run only the Godot tests a change can reach.
+Keep Godot CI from passing a broken project.
 
-`godot-checks` reads your project into a dependency graph (GDScript, scenes,
-resources, autoloads, `class_name`s), works out which tests can see the files you
-changed, and runs those headless: plain check scripts, [GUT](https://github.com/bitwes/Gut)
-tests and [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4) suites, side by side.
+Godot exits 0 over a script that does not compile, an editor plugin that fails
+to load, and a scene that errors in `_ready()`. `godot-checks` reads the log
+instead of trusting the exit code, and works at three levels:
+
+- **`scan`, no tests needed.** Imports the project, compiles every script of
+  its own and runs every scene for a few frames.
+- **`run`, your tests.** Plain check scripts, [GUT](https://github.com/bitwes/Gut)
+  tests and [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4) suites, side by
+  side. `--affected` runs only the ones a change can reach, through a dependency
+  graph of GDScript, scenes, resources, autoloads and `class_name`s.
+- **Snapshots and tables.** Save a value once and fail when it changes, or keep
+  expected values in a spreadsheet-style table instead of in code.
 
 ```
+$ godot-checks scan
+ok   import                                      0 ok     4.3s
+ok   compile (10 scripts)                       10 ok     1.4s
+ok   smoke res://scenes/main.tscn                0 ok     0.3s
+ok   smoke res://scenes/npc.tscn                 0 ok     0.3s
+
+4 of 4 runs passed
+
 $ godot-checks run --affected
 2 changed file(s)
-ok   res://checks/check_enemy.gd                 3 ok     0.3s
+ok   res://checks/check_enemy.gd                 8 ok     0.3s
 ok   res://checks/check_player.gd                1 ok     0.3s
-ok   gdUnit4 (1 suites)                          1 ok     2.7s
+ok   gdUnit4 (1 suites)                          1 ok     2.9s
 
 3 of 3 runs passed
 ```
 
 ## Why
 
+- **Most Godot projects have no tests, and Godot does not fail on its own.**
+  `godot --import` exits 0 over a plugin that does not compile; a script nothing
+  loads is never compiled at all. `scan` loads everything once and reads the log.
 - **Big suites are slow.** A project with a hundred headless checks spends minutes
   on every change. Most of them cannot see the change at all.
 - **Godot hides script errors from exit codes.** After a GDScript runtime error the
@@ -44,6 +63,32 @@ Python 3.11+. It needs a Godot 4 binary: set `GODOT`, put `godot` on `PATH`, or 
 
 To write checks with the built-in base class, run `godot-checks init` in the
 project: it copies the addon to `addons/godot_checks/` and adds a first check.
+
+## Scan: no tests needed
+
+```
+godot-checks scan                 # import, compile, smoke
+godot-checks scan --warnings      # also fail on GDScript warnings that point at bugs
+godot-checks scan --frames 30     # run each scene longer (default 10)
+godot-checks scan --no-smoke      # import and compile only
+```
+
+- **import** runs `godot --import`, which loads the enabled editor plugins, and
+  fails on script errors in its log. Files the import rewrites are put back.
+- **compile** loads every `.gd` of the project's own (not `addons/`, not
+  `ignore`d) with the game running, so autoload and `class_name` references
+  resolve. `godot --check-only` is not used: it compiles without autoloads and
+  fails sound scripts.
+- **smoke** runs every `.tscn` of the project's own for a few frames, each in
+  its own process, and fails on script errors, a crash or a hang. A scene that
+  changes or quits the tree itself is fine.
+- **--warnings** raises a short list of warnings to errors for the scan
+  (unassigned variables, unreachable code, standalone expressions, missing
+  `await`, ...), through a temporary `override.cfg`. It refuses to run if the
+  project has its own `override.cfg`.
+
+What `scan` cannot see: code that only runs on input, a timer or a later frame,
+and results that are wrong without an error. That is what checks are for.
 
 ## What "affected" means
 
@@ -90,6 +135,8 @@ godot-checks run --shard 2/4          # slice 2 of 4, for parallel CI jobs
 godot-checks run --shard 2/4 --timings checks/timings.json   # slices of even run time
 godot-checks run --watch              # re-run what each save reaches, until Ctrl+C
 godot-checks run --failed-first       # start with what failed last time
+godot-checks run --update-snapshots   # save expect_snapshot values over the old
+godot-checks scan                     # no tests needed: import, compile, smoke
 godot-checks untested                 # scripts no check or test reaches
 godot-checks affected                 # what would run, and why everything if so
 godot-checks why checks/check_player.gd data/items.json
@@ -122,8 +169,8 @@ func run() -> void:
     expect(player.attack(e), "the player can finish it")
 ```
 
-Helpers: `expect`, `expect_eq`, `expect_near`, `frames(n)`, `seconds(t)`, `spawn(path)`.
-Run one by hand:
+Helpers: `expect`, `expect_eq`, `expect_near`, `expect_snapshot`, `table`,
+`frames(n)`, `seconds(t)`, `spawn(path)`. Run one by hand:
 
 ```
 godot --headless --path . res://addons/godot_checks/runner.tscn -- res://checks/check_enemy.gd
@@ -132,6 +179,27 @@ godot --headless --path . res://addons/godot_checks/runner.tscn -- res://checks/
 Older `extends SceneTree` scripts that print `failures: N` themselves still run,
 through `--script`. A comment `--quit-after N` in a check's first lines sets its
 frame limit.
+
+### Snapshots and tables
+
+```gdscript
+expect_snapshot(Stats.for_level(10), "level 10 stats")
+
+for row in table("res://checks/damage.tsv"):
+    expect_eq(Combat.damage(row.attack, row.defense), row.expected, "damage %s" % row)
+```
+
+`expect_snapshot(value, name)` saves `value` to
+`snapshots/<check>/<name>.txt` beside the check on the first run and compares
+against it after that. When a change is meant, `godot-checks run
+--update-snapshots` saves the new values; review the diff and commit them. With
+the `CI` environment variable set, a missing snapshot fails instead of being
+saved. A changed snapshot file counts as a change to its check for `--affected`.
+
+`table(path)` reads a tab-separated file whose first line names the columns and
+returns one dictionary per row, with numbers and `true`/`false` converted.
+Tab-separated because Godot imports every `.csv` as a translation; cells copied
+from a spreadsheet paste in as tabs.
 
 Checks whose source mentions `user://` run one at a time, so they do not share
 save files mid-run (`serial` in the config).
@@ -176,6 +244,7 @@ files the import rewrote.
     curl -fsSLO https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
     unzip -q Godot_v4.7.2-stable_linux.x86_64.zip
     echo "GODOT=$PWD/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
+- run: godot-checks scan
 - run: godot-checks run --junit report.xml
 ```
 
@@ -193,13 +262,13 @@ the tool on Linux, macOS or Windows runners:
     affected: ${{ github.event_name == 'pull_request' }}
 ```
 
-Inputs: `project`, `godot-version`, `affected`, `args`, `junit`.
+Inputs: `project`, `godot-version`, `affected`, `scan` (default `true`), `args`, `junit`.
 
 ### pre-commit
 
 ```yaml
 - repo: https://github.com/remnantlab/godot-affected-checks
-  rev: v0.1.0
+  rev: v0.2.0
   hooks:
     - id: godot-affected-checks
 ```
@@ -236,8 +305,8 @@ and worst frame time. Vsync is off unless `--vsync`. Run it windowed.
 
 ## AI agents (MCP)
 
-`godot-checks-mcp` is an MCP server with five tools: `run_checks` (all, by name,
-or affected), `affected_checks`, `why`, `untested` and `doctor`. An agent can run
+`godot-checks-mcp` is an MCP server with six tools: `run_checks` (all, by name,
+or affected), `scan`, `affected_checks`, `why`, `untested` and `doctor`. An agent can run
 what its edit reaches and read why a check was picked.
 
 ```
@@ -252,6 +321,13 @@ installs uv, this package and a checksum-verified Godot Linux build, and exports
 `GODOT`, so an agent can run `godot-checks run --affected` after each edit.
 
 ## Limits
+
+- `scan` sees what loads and what runs in a scene's first frames. Code behind
+  input or timers, and wrong results that raise no error, need checks.
+- `smoke` runs each scene on its own, so a scene meant only as a child (one
+  that reaches for its parent in `_ready()`) fails there; use `--no-smoke`.
+- `import` and `smoke` let Godot write `.uid` files for scripts that lack them,
+  as opening the editor would.
 
 - The grammar ([tree-sitter-gdscript](https://pypi.org/project/tree-sitter-gdscript/))
   lags the newest syntax in places (one-line lambdas with `if`, non-ASCII

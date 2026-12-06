@@ -134,3 +134,37 @@ def test_timings_file_round_trip(tmp_path):
                                        "res://test/t1.gd": 2.0, "res://test/t2.gd": 2.0}
     f.write_text("not json", encoding="utf-8")
     assert cli._read_times(str(f)) == {}
+
+
+def test_scan_looks_at_own_files_only(tmp_path):
+    from godot_checks import scan
+    root = write(tmp_path, {"project.godot": "", "a.gd": "", "sub/b.gd": "", "addons/x/c.gd": "",
+                            "skip/d.gd": "", "s.tscn": ""})
+    cfg = config.Config(root=root, ignore=["skip/*"])
+    assert scan.own_files(cfg, ".gd") == ["res://a.gd", "res://sub/b.gd"]
+    assert scan.own_files(cfg, ".tscn") == ["res://s.tscn"]
+
+
+def test_warnings_override_is_temporary_and_never_clobbers(tmp_path):
+    import pytest
+    from godot_checks import scan
+    with scan._Warnings(tmp_path, True):
+        assert "unassigned_variable=2" in (tmp_path / "override.cfg").read_text()
+    assert not (tmp_path / "override.cfg").exists()
+    (tmp_path / "override.cfg").write_text("mine")
+    with pytest.raises(SystemExit):
+        with scan._Warnings(tmp_path, True):
+            pass
+    assert (tmp_path / "override.cfg").read_text() == "mine"
+
+
+def test_a_changed_snapshot_reaches_its_check(tmp_path):
+    root = write(tmp_path, {"project.godot": "", "checks/check_a.gd": "extends Node\n",
+                            "checks/snapshots/check_a/x.txt": "1\n"})
+    reached, reasons = project.load(root, cache=False).affected(["res://checks/snapshots/check_a/x.txt"])
+    assert "res://checks/check_a.gd" in reached and not reasons
+
+
+def test_mcp_scan_tool_exists():
+    from godot_checks import mcp_server
+    assert callable(mcp_server.scan)

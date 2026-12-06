@@ -78,3 +78,47 @@ def test_junit_report(proj):
     assert run(proj, "--junit", str(out)) == 0
     text = out.read_text(encoding="utf-8")
     assert "<testsuites" in text and "check_enemy.gd" in text
+
+
+def scan(proj, *args):
+    return main(["-C", str(proj), "scan", "-j", "2", *args])
+
+
+def test_scan_passes_a_clean_project(proj):
+    assert scan(proj) == 0
+
+
+def test_scan_catches_a_script_no_check_runs(proj, capsys):
+    (proj / "scripts/orphan.gd").write_text("extends Node\nfunc f() -> int:\n\treturn missing_call()\n")
+    assert scan(proj, "--no-smoke") == 1
+    assert "FAIL res://scripts/orphan.gd" in capsys.readouterr().out
+
+
+def test_scan_smoke_catches_an_error_in_ready(proj, capsys):
+    (proj / "scripts/bad_ready.gd").write_text(
+        'extends Node\nfunc _ready() -> void:\n\tget_node("Missing").queue_free()\n')
+    (proj / "scenes/bad_ready.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://scripts/bad_ready.gd" id="1"]'
+        '\n\n[node name="B" type="Node"]\nscript = ExtResource("1")\n')
+    assert scan(proj) == 1
+    assert "FAIL smoke res://scenes/bad_ready.tscn" in capsys.readouterr().out
+
+
+def test_scan_warnings_option(proj):
+    (proj / "scripts/sloppy.gd").write_text("extends Node\nfunc f() -> int:\n\tvar x: int\n\tx += 1\n\treturn x\n")
+    assert scan(proj, "--no-smoke") == 0
+    assert scan(proj, "--no-smoke", "--warnings") == 1
+    assert not (proj / "override.cfg").exists()
+
+
+def test_table_row_and_snapshot_mismatch_fail(proj, capsys):
+    hits = proj / "checks/enemy_hits.tsv"
+    hits.write_text(hits.read_text().replace("3\ttrue", "3\tfalse"))
+    assert run(proj, "enemy") == 1
+    assert "a hit of 3 kills: false" in capsys.readouterr().out
+    hits.write_text(hits.read_text().replace("3\tfalse", "3\ttrue"))
+    snap = proj / "checks/snapshots/check_enemy/fresh_enemy.txt"
+    snap.write_text(snap.read_text().replace('"hp": 3', '"hp": 4'))
+    assert run(proj, "enemy") == 1
+    assert run(proj, "enemy", "--update-snapshots") == 0
+    assert '"hp": 3' in snap.read_text()

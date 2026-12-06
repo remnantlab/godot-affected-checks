@@ -57,6 +57,18 @@ def run_checks(project: str = ".", names: list[str] | None = None, affected: boo
 
 
 @server.tool()
+def scan(project: str = ".", warnings: bool = False, smoke: bool = True) -> str:
+    """Without any tests: import the project, compile every script of its own and run
+    every scene for a few frames, failing on what Godot would let exit 0."""
+    argv = ["-C", project, "scan"]
+    if warnings:
+        argv.append("--warnings")
+    if not smoke:
+        argv.append("--no-smoke")
+    return _cli(*argv)
+
+
+@server.tool()
 def affected_checks(project: str = ".", base: str | None = None, files: list[str] | None = None) -> str:
     """List the checks a change reaches, without running them."""
     argv = ["-C", project, "affected"]

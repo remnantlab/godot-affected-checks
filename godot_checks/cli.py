@@ -74,34 +74,51 @@ def cmd_run(args) -> int:
             print(p)
         return 0
     godot = godot_mod.find(cfg.godot)
-
-    def show(r: runner.Result) -> None:
-        passed = sum(1 for c in r.cases if not c.failure)
-        print(f"{'ok  ' if r.ok else 'FAIL'} {r.name:<40} {passed:4d} ok  {r.took:6.1f}s  {'; '.join(r.why)}",
-              flush=True)
-        if not r.ok:
-            shown = [l for l in r.output.splitlines()
-                     if runner.ERRORS.search(l) or runner.FAIL_LINE.search(l)
-                     or (cfg.strict and runner.STRICT.search(l))]
-            shown += [f"{c.name}: {c.failure}" for c in r.cases if c.failure and c.failure != "FAIL"]
-            for line in (shown or r.output.splitlines()[-8:])[:30]:
-                print(f"       {line.strip()[:160]}")
-
+    if args.update_snapshots:
+        os.environ["GODOT_CHECKS_UPDATE_SNAPSHOTS"] = "1"     # read by GodotCheck.expect_snapshot
     first = _last_failed(cfg) if args.failed_first else set()
-    results = runner.run_all(godot, cfg, suite.plain, suite.gut, suite.gdunit, on_result=show,
-                             first=first)
+    results = runner.run_all(godot, cfg, suite.plain, suite.gut, suite.gdunit,
+                             on_result=lambda r: _show(r, cfg), first=first)
     if args.junit:
         runner.write_junit(results, Path(args.junit))
     _save_failed(cfg, results)
     if args.timings:
         _save_times(Path(args.timings), results, suite)
+    return _finish(results, changed if args.affected else None, reasons if args.affected else [])
+
+
+def _show(r: runner.Result, cfg) -> None:
+    passed = sum(1 for c in r.cases if not c.failure)
+    print(f"{'ok  ' if r.ok else 'FAIL'} {r.name:<40} {passed:4d} ok  {r.took:6.1f}s  {'; '.join(r.why)}",
+          flush=True)
+    if not r.ok:
+        shown = [l for l in r.output.splitlines()
+                 if runner.ERRORS.search(l) or runner.FAIL_LINE.search(l)
+                 or (cfg.strict and runner.STRICT.search(l))]
+        shown += [f"{c.name}: {c.failure}" for c in r.cases if c.failure and c.failure != "FAIL"]
+        for line in (shown or r.output.splitlines()[-8:])[:30]:
+            print(f"       {line.strip()[:160]}")
+
+
+def _finish(results: list[runner.Result], changed: list[str] | None, reasons: list[str]) -> int:
     bad = sum(1 for r in results if not r.ok)
     print(f"\n{len(results) - bad} of {len(results)} runs passed")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
-            f.write(_summary(results, changed if args.affected else None, reasons if args.affected else []))
+            f.write(_summary(results, changed, reasons))
     return 1 if bad else 0
+
+
+def cmd_scan(args) -> int:
+    from . import scan
+    cfg, _ = _setup(args)
+    godot = godot_mod.find(cfg.godot)
+    results = scan.scan(godot, cfg, frames=args.frames, warnings=args.warnings, smoke=not args.no_smoke,
+                        on_result=lambda r: _show(r, cfg))
+    if args.junit:
+        runner.write_junit(results, Path(args.junit))
+    return _finish(results, None, [])
 
 
 LAST = ".godot/godot-checks-last.json"
@@ -346,7 +363,17 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--interval", type=float, default=1.0, help="seconds between --watch scans")
     r.add_argument("--failed-first", action="store_true", help="start with what failed last time")
     r.add_argument("--timings", help="JSON of seconds per check: --shard balances by it, runs update it")
+    r.add_argument("--update-snapshots", action="store_true", help="save expect_snapshot values over the old")
     r.set_defaults(func=cmd_run)
+
+    s = sub.add_parser("scan", help="no tests needed: import, compile every script, run every scene")
+    s.add_argument("--frames", type=int, default=10, help="frames each scene runs (default 10)")
+    s.add_argument("--no-smoke", action="store_true", help="skip running the scenes")
+    s.add_argument("--warnings", action="store_true", help="also fail on GDScript warnings that point at bugs")
+    s.add_argument("-j", "--jobs", type=int)
+    s.add_argument("--strict", action="store_true", help="also fail on engine ERROR: lines and leaks")
+    s.add_argument("--junit", help="write a JUnit XML report here")
+    s.set_defaults(func=cmd_scan)
 
     a = sub.add_parser("affected", help="list the checks a change reaches")
     change_opts(a)

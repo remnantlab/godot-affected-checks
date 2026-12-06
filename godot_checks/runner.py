@@ -175,6 +175,14 @@ def ensure_imported(godot: str, cfg: Config) -> None:
     if (cfg.root / ".godot").is_dir():
         return
     print("no .godot/ -- importing the project first", flush=True)
+    out, code = import_project(godot, cfg)
+    if code != 0 or not (cfg.root / ".godot").is_dir():
+        print(out[-2000:])
+        raise SystemExit(f"import failed (exit {code})")
+
+
+def import_project(godot: str, cfg: Config) -> tuple[str, int | None]:
+    """`godot --import`, putting back the files it rewrote (see ensure_imported)."""
     keep: dict[Path, bytes] = {}
     if cfg.restore_after_import:
         for p in [cfg.root / "project.godot", *cfg.root.rglob("*.import")]:
@@ -184,9 +192,7 @@ def ensure_imported(godot: str, cfg: Config) -> None:
     for p, data in keep.items():
         if p.read_bytes() != data:
             p.write_bytes(data)
-    if code != 0 or not (cfg.root / ".godot").is_dir():
-        print(out[-2000:])
-        raise SystemExit(f"import failed (exit {code})")
+    return out, code
 
 
 def run_all(godot: str, cfg: Config, plain: list[str], gut: list[str], gdunit: list[str],
