@@ -1,5 +1,7 @@
 # godot-affected-checks
 
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo-dark.png"><img src="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo.png" alt="godot-affected-checks" width="320"></picture></p>
+
 **English** · [한국어](https://github.com/remnantlab/godot-affected-checks/blob/main/README.ko.md) · [简体中文](https://github.com/remnantlab/godot-affected-checks/blob/main/README.zh-CN.md) · [日本語](https://github.com/remnantlab/godot-affected-checks/blob/main/README.ja.md)
 
 Keep Godot CI from passing a broken project.
@@ -345,3 +347,5 @@ installs uv, this package and a checksum-verified Godot Linux build, and exports
 ## License
 
 MIT
+
+The logo is a hand-drawn take on the [Godot logo](https://godotengine.org/press/) by Andrea Calabró (CC BY 4.0). This project is not affiliated with or endorsed by the Godot Foundation.

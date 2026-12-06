@@ -1,5 +1,7 @@
 # godot-affected-checks
 
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo-dark.png"><img src="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo.png" alt="godot-affected-checks" width="320"></picture></p>
+
 [English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · **日本語**
 
 壊れたプロジェクトが Godot の CI を通らないようにします。
@@ -210,3 +212,5 @@ for row in table("res://checks/damage.tsv"):
 ## ライセンス
 
 MIT
+
+ロゴは Andrea Calabró による [Godot のロゴ](https://godotengine.org/press/)（CC BY 4.0）を手で描き直したものです。このプロジェクトは Godot Foundation とは関係がなく、その承認も受けていません。

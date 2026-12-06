@@ -1,5 +1,7 @@
 # godot-affected-checks
 
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo-dark.png"><img src="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo.png" alt="godot-affected-checks" width="320"></picture></p>
+
 [English](README.md) · [한국어](README.ko.md) · **简体中文** · [日本語](README.ja.md)
 
 让坏掉的项目过不了 Godot CI。
@@ -190,3 +192,5 @@ for row in table("res://checks/damage.tsv"):
 ## 许可证
 
 MIT
+
+标志是对 Andrea Calabró 所作 [Godot 标志](https://godotengine.org/press/)（CC BY 4.0）的手绘再创作。本项目与 Godot Foundation 无关，也未获其认可。

@@ -1,5 +1,7 @@
 # godot-affected-checks
 
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo-dark.png"><img src="https://raw.githubusercontent.com/remnantlab/godot-affected-checks/main/docs/logo.png" alt="godot-affected-checks" width="320"></picture></p>
+
 [English](README.md) · **한국어** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
 망가진 프로젝트가 Godot CI를 통과하지 못하게 합니다.
@@ -206,3 +208,5 @@ for row in table("res://checks/damage.tsv"):
 ## 라이선스
 
 MIT
+
+로고는 Andrea Calabró의 [Godot 로고](https://godotengine.org/press/)(CC BY 4.0)를 손으로 다시 그린 것입니다. 이 프로젝트는 Godot Foundation과 관계가 없고, 그 승인을 받지 않았습니다.
