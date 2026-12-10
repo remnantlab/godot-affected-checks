@@ -5,6 +5,8 @@
 - Fixed: a changed file whose name is not ASCII (`몬스터.gd`, `café.gd`) was
   ignored when the project is in a subfolder of the repository, so the checks it
   reaches did not run. With the project at the top, every check ran instead.
+- Fixed: the GitHub Action stopped with "unzip: command not found" on Windows
+  runners that have no `unzip`.
 
 ## 0.2.0
 

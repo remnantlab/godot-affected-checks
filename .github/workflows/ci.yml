@@ -34,14 +34,15 @@ jobs:
           curl -fsSLO "$base/SHA512-SUMS.txt"
           sum=$(command -v sha512sum >/dev/null && echo sha512sum || echo "shasum -a 512")   # Windows bash has no shasum
           grep " $zip\$" SHA512-SUMS.txt | $sum -c -
-          unzip -q "$zip"
+          # Some Windows runners have no unzip. Elsewhere unzip stays: zipfile drops the executable bit.
+          command -v unzip >/dev/null && unzip -q "$zip" || python -m zipfile -e "$zip" .
           echo "GODOT=$PWD/$bin" >> "$GITHUB_ENV"
       - name: GUT and gdUnit4 for the example project
         run: |
           curl -fsSL -o gut.zip "https://github.com/bitwes/Gut/archive/refs/tags/${GUT_VERSION}.zip"
           curl -fsSL -o gdunit.zip "https://github.com/godot-gdunit-labs/gdUnit4/archive/refs/tags/${GDUNIT_VERSION}.zip"
           mkdir -p _gut _gdunit
-          unzip -q gut.zip -d _gut && unzip -q gdunit.zip -d _gdunit
+          python -m zipfile -e gut.zip _gut && python -m zipfile -e gdunit.zip _gdunit
           cp -r _gut/*/addons/gut example/addons/
           cp -r _gdunit/*/addons/gdUnit4 example/addons/
       - run: godot-checks -C example doctor

@@ -44,7 +44,8 @@ runs:
         curl -fsSLO "$base/$zip" && curl -fsSLO "$base/SHA512-SUMS.txt"
         sum=$(command -v sha512sum >/dev/null && echo sha512sum || echo "shasum -a 512")   # Windows bash has no shasum
         grep " $zip\$" SHA512-SUMS.txt | $sum -c -
-        unzip -q "$zip"
+        # Some Windows runners have no unzip. Elsewhere unzip stays: zipfile drops the executable bit.
+        command -v unzip >/dev/null && unzip -q "$zip" || python -m zipfile -e "$zip" .
         echo "GODOT=$PWD/$bin" >> "$GITHUB_ENV"
     - shell: bash
       if: inputs.scan == 'true'
