@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a changed file whose name is not ASCII (`몬스터.gd`, `café.gd`) was
+  ignored when the project is in a subfolder of the repository, so the checks it
+  reaches did not run. With the project at the top, every check ran instead.
+
 ## 0.2.0
 
 Keep Godot CI from passing a broken project, with or without tests.

@@ -1,6 +1,7 @@
 """Which files changed, which checks exist, and which of those a change reaches."""
 from __future__ import annotations
 
+import re
 import subprocess
 from collections import deque
 from dataclasses import dataclass, field
@@ -14,18 +15,19 @@ def _git(root: Path, *args: str) -> list[str]:
     p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8")
     if p.returncode != 0:
         raise SystemExit(f"git {' '.join(args)}: {p.stderr.strip()}")
-    return [l for l in p.stdout.splitlines() if l.strip()]
+    return [l for l in re.split(r"[\0\n]", p.stdout) if l.strip()]
 
 
 def changed_files(root: Path, base: str | None) -> list[Path]:
     """Committed since *base* (if given), staged, unstaged and untracked."""
     top = Path(_git(root, "rev-parse", "--show-toplevel")[0])
     names: set[str] = set()
+    # -z: without it git quotes a name that is not ASCII, and the quoted name matches no file.
     if base:
-        names |= set(_git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD"))
+        names |= set(_git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD"))
     # --no-renames: a move lists the old path too, so what still points there runs.
-    names |= set(_git(root, "diff", "--name-only", "--no-renames", "HEAD"))
-    names |= set(_git(root, "ls-files", "--others", "--exclude-standard", "--full-name"))
+    names |= set(_git(root, "diff", "-z", "--name-only", "--no-renames", "HEAD"))
+    names |= set(_git(root, "ls-files", "-z", "--others", "--exclude-standard", "--full-name"))
     out = []
     for n in sorted(names):
         p = (top / n).resolve()

@@ -230,6 +230,23 @@ def test_changed_files_in_a_subfolder_repo(tmp_path):
     assert {"new.gd", "a.gd", "b.gd"} <= got
 
 
+def test_changed_files_with_names_that_are_not_ascii(tmp_path):
+    import subprocess
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp_path, check=True,
+                       capture_output=True)
+    names = ["몬스터.gd", "café.gd", "a b.gd"]
+    root = write(tmp_path, {"project.godot": "", **{n: "extends Node\n" for n in names},
+                            "checks/check_m.gd": 'extends GodotCheck\nconst M = preload("res://몬스터.gd")\n'})
+    git("init", "-q"); git("add", "-A"); git("commit", "-qm", "x")
+    write(root, {n: "extends Node2D\n" for n in names} | {"새것.gd": "extends Node\n"})
+    assert {p.name for p in select.changed_files(root, None)} == {*names, "새것.gd"}            # uncommitted
+    hit, why = project.load(root).affected(["res://몬스터.gd"])
+    assert not why and "res://checks/check_m.gd" in hit
+    git("add", "-A"); git("commit", "-qm", "y")
+    assert {p.name for p in select.changed_files(root, "HEAD~1")} == {*names, "새것.gd"}        # since a commit
+
+
 def test_import_settings_count_as_a_change_to_the_asset(tmp_path):
     root = write(tmp_path, {
         "project.godot": "",
