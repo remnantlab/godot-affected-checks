@@ -247,6 +247,15 @@ def test_changed_files_with_names_that_are_not_ascii(tmp_path):
     assert {p.name for p in select.changed_files(root, "HEAD~1")} == {*names, "새것.gd"}        # since a commit
 
 
+def test_a_changed_name_that_is_not_utf8(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda a, **k: real(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes([99, 233, 46, 103, 100, 0]))"], **k))
+    assert select._git(tmp_path, "diff") == ["c\udce9.gd"]      # os.fsdecode's spelling, as the file scan has it
+
+
 def test_import_settings_count_as_a_change_to_the_asset(tmp_path):
     root = write(tmp_path, {
         "project.godot": "",

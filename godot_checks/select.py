@@ -12,7 +12,8 @@ from .project import Project
 
 
 def _git(root: Path, *args: str) -> list[str]:
-    p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8")
+    p = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                       errors="surrogateescape")   # with -z a name that is not UTF-8 comes through raw
     if p.returncode != 0:
         raise SystemExit(f"git {' '.join(args)}: {p.stderr.strip()}")
     return [l for l in re.split(r"[\0\n]", p.stdout) if l.strip()]

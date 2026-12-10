@@ -105,7 +105,7 @@ def _finish(results: list[runner.Result], changed: list[str] | None, reasons: li
     print(f"\n{len(results) - bad} of {len(results)} runs passed")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
-        with open(summary, "a", encoding="utf-8") as f:
+        with open(summary, "a", encoding="utf-8", errors="replace") as f:
             f.write(_summary(results, changed, reasons))
     return 1 if bad else 0
 

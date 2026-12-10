@@ -39,8 +39,13 @@ jobs:
     env:
       HAS_BLUESKY: ${{ secrets.BLUESKY_APP_PASSWORD != '' }}
     steps:
+      - uses: actions/checkout@v5
       - name: GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        # Notes: this version's section of the changelog, with its wrapped lines joined.
+        run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" '/^## /{p=($0==v); next} p' CHANGELOG.md | sed -z 's/\n  \([^ ]\)/ \1/g' > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no $GITHUB_REF_NAME section"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Bluesky
