@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Fixed: a changed file whose name is not ASCII (`몬스터.gd`, `café.gd`) was
   ignored when the project is in a subfolder of the repository, so the checks it
